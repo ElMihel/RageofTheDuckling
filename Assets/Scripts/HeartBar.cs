@@ -2,9 +2,9 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
-// Herzleiste oben links. Zeigt so viele Herzen, wie die Ente "Max Hearts" hat.
+// HeartBar: Herzleiste oben links. Zeigt so viele Herzen, wie die Ente "Max Hearts" hat.
 // Verliert die Ente ein Herz: Herz hüpft kurz und verschwindet (oder wird zum leeren Herz).
-// Auf ein leeres UI-Objekt in einem Canvas legen.
+// Aufbau: auf ein leeres UI-Objekt in einem Canvas legen.
 [RequireComponent(typeof(RectTransform))]
 public class HeartBar : MonoBehaviour
 {
@@ -20,6 +20,12 @@ public class HeartBar : MonoBehaviour
     public Sprite heartFull;
     [Tooltip("Optional: leeres Herz. Leer lassen = verlorene Herzen verschwinden ganz.")]
     public Sprite heartEmpty;
+    [Tooltip("Optional: Behälter/Rahmen, der IMMER hinter jedem Herz liegt. Verlorene Herzen schrumpfen weg und lassen den leeren Behälter zurück.")]
+    public Sprite heartContainer;
+    [Tooltip("Größe des Behälters im Verhältnis zum Herz (1 = gleich groß).")]
+    public float containerScale = 1f;
+    [Tooltip("Feines Verschieben des Herzens im Behälter (Pixel).")]
+    public Vector2 heartOffset = Vector2.zero;
 
     [Header("Größe und Abstand (in Bildschirm-Pixeln bei 1920 x 1080)")]
     public float heartSize = 64f;
@@ -37,9 +43,11 @@ public class HeartBar : MonoBehaviour
     // Interne Werte
     // =====================================================================
 
+    // Ein Herz der Leiste und sein Animationszustand
     class Heart
     {
         public Image image;
+        public GameObject slot; // Behälter (falls vorhanden), Herz liegt darin
         public bool full = true;
         public float anim = -1f; // Fortschritt der Animation (0..1), -1 = keine
         public bool losing;
@@ -58,6 +66,9 @@ public class HeartBar : MonoBehaviour
         if (!duck) duck = FindFirstObjectByType<DuckController>();
         Build();
     }
+
+    // Im Play-Modus Werte ändern: Herzen neu aufbauen (zum Einstellen)
+    void OnValidate() { if (Application.isPlaying) lastMax = -1; }
 
     // Jedes Frame: Herzen mit den Leben der Ente vergleichen und animieren
     void Update()
@@ -87,25 +98,54 @@ public class HeartBar : MonoBehaviour
     // Für jedes Max-Herz ein Bild nebeneinander anlegen (alte vorher löschen)
     void Build()
     {
-        foreach (var h in hearts) if (h.image) Destroy(h.image.gameObject);
+        foreach (var h in hearts) if (h.image) Destroy(h.slot ? h.slot : h.image.gameObject);
         hearts.Clear();
         if (!duck) return;
         lastMax = duck.maxHearts;
 
         for (int i = 0; i < duck.maxHearts; i++)
         {
+            Vector2 pos = new Vector2(heartSize * 0.5f + i * (heartSize + spacing), -heartSize * 0.5f);
+            Transform parent = transform;
+            GameObject slot = null;
+
+            // Behälter dahinter (bleibt immer stehen)
+            if (heartContainer)
+            {
+                slot = new GameObject("Behälter " + (i + 1), typeof(RectTransform), typeof(Image));
+                slot.transform.SetParent(transform, false);
+                var srt = (RectTransform)slot.transform;
+                srt.anchorMin = srt.anchorMax = new Vector2(0f, 1f);
+                srt.pivot = new Vector2(0.5f, 0.5f);
+                srt.sizeDelta = Vector2.one * heartSize * containerScale;
+                srt.anchoredPosition = pos;
+                var simg = slot.GetComponent<Image>();
+                simg.sprite = heartContainer;
+                simg.preserveAspect = true;
+                simg.raycastTarget = false;
+                parent = slot.transform;
+            }
+
             var go = new GameObject("Herz " + (i + 1), typeof(RectTransform), typeof(Image));
-            go.transform.SetParent(transform, false);
+            go.transform.SetParent(parent, false);
             var rt = (RectTransform)go.transform;
-            rt.anchorMin = rt.anchorMax = new Vector2(0f, 1f); // oben links
+            if (slot)
+            {
+                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f); // mittig im Behälter
+                rt.anchoredPosition = heartOffset;
+            }
+            else
+            {
+                rt.anchorMin = rt.anchorMax = new Vector2(0f, 1f); // oben links
+                rt.anchoredPosition = pos + heartOffset;
+            }
             rt.pivot = new Vector2(0.5f, 0.5f);
             rt.sizeDelta = new Vector2(heartSize, heartSize);
-            rt.anchoredPosition = new Vector2(heartSize * 0.5f + i * (heartSize + spacing), -heartSize * 0.5f);
             var img = go.GetComponent<Image>();
             img.sprite = heartFull;
             img.preserveAspect = true;
             img.raycastTarget = false;
-            hearts.Add(new Heart { image = img });
+            hearts.Add(new Heart { image = img, slot = slot });
         }
     }
 
@@ -157,7 +197,7 @@ public class HeartBar : MonoBehaviour
             img.enabled = true;
             img.color = new Color(1f, 1f, 1f, alpha);
         }
-        else if (heartEmpty)
+        else if (heartEmpty && !heartContainer) // mit Behälter: einfach leer lassen, der Behälter ist ja da
         {
             img.sprite = heartEmpty;
             img.enabled = true;

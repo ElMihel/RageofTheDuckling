@@ -1,6 +1,6 @@
 using UnityEngine;
 
-// Seerose: Plattform auf dem Wasser. Wippt beim Draufspringen nach.
+// LilyPad: Seerose, eine Plattform auf dem Wasser. Wippt beim Draufspringen nach.
 // Optional (Can Sink): Steht die Ente zu lange drauf, wackelt sie, geht unter und taucht später wieder auf.
 // Aufbau: dieses Objekt mit Box Collider 2D (+ Platform Effector 2D), Layer Ground.
 //         Kind "Visual" mit dem Seerosen-Sprite (wird hier als Visual eingetragen).
@@ -20,6 +20,14 @@ public class LilyPad : MonoBehaviour
     public float springStiffness = 120f;
     [Tooltip("Wie schnell das Nachwippen aufhört.")]
     public float springDamping = 8f;
+
+    [Header("Wellen")]
+    [Tooltip("Mit den Wellen im Wasser auf und ab schaukeln (braucht WaterRipple am Wasser).")]
+    public bool followWaves = true;
+    [Tooltip("Wie stark sie der Welle folgt (1 = genau mit der Welle).")]
+    public float waveFollow = 1f;
+    [Tooltip("Wie stark sie mit der Welle kippt (1 = so schräg wie die Welle, 0 = gar nicht).")]
+    public float waveTilt = 0.6f;
 
     [Header("Untergehen")]
     [Tooltip("An: Diese Seerose geht unter, wenn man zu lange drauf steht.")]
@@ -44,6 +52,14 @@ public class LilyPad : MonoBehaviour
     public float underwaterAlpha = 0f;
     [Tooltip("Optional: Spritzer an den Rändern beim Untergehen (z. B. dein Wasser-Spritzer-Prefab).")]
     public GameObject splashEffect;
+    [Range(0f, 1f), Tooltip("Wie weit außen die Spritzer sind: 1 = ganz am Rand, 0.5 = halb so weit, 0 = beide in der Mitte.")]
+    public float splashSpread = 0.6f;
+    [Tooltip("Spritzer hoch/runter verschieben (Einheiten).")]
+    public float splashOffsetY = 0f;
+    [Tooltip("Auch beim Draufspringen spritzen (an beiden Rändern).")]
+    public bool splashOnLand = true;
+    [Tooltip("Beim Draufspringen Wellen im Wasser auslösen (braucht WaterRipple am Wasser). 0 = aus.")]
+    public float landRipple = 2f;
     [Tooltip("Auch beim Auftauchen spritzen.")]
     public bool splashOnRise = true;
     [Tooltip("Sound beim Untergehen.")]
@@ -64,6 +80,8 @@ public class LilyPad : MonoBehaviour
     Rigidbody2D body;
     SpriteRenderer visualRenderer;
     Color normalColor;
+    SpriteRenderer[] fadeRenderers; // alle Bilder der Seerose (auch die Blüte davor)
+    Color[] fadeColors;
     Vector3 startPos, visualBasePos;
     float standTimer, underTimer, sunk;
     float offset, velocity; // Nachwippen
@@ -71,6 +89,16 @@ public class LilyPad : MonoBehaviour
 
     DuckController duck;
     Collider2D duckCol;
+    float lastTargetY = float.NaN; // für VerticalSpeed
+    WaterZone water;               // Wasser unter der Seerose
+    bool waterSearched;
+
+    // =====================================================================
+    // Für andere Skripte
+    // =====================================================================
+
+    // Wie schnell sich die Seerose gerade hoch/runter bewegt (Einheiten pro Sekunde) – für die Ente
+    public float VerticalSpeed { get; private set; }
 
     // =====================================================================
     // Unity
@@ -81,6 +109,7 @@ public class LilyPad : MonoBehaviour
     {
         col = GetComponent<Collider2D>();
         startPos = transform.position;
+        lastTargetY = startPos.y;
         body = GetComponent<Rigidbody2D>();
         if (!body) body = gameObject.AddComponent<Rigidbody2D>();
         body.bodyType = RigidbodyType2D.Kinematic;
@@ -90,6 +119,9 @@ public class LilyPad : MonoBehaviour
             visualBasePos = visual.localPosition;
             visualRenderer = visual.GetComponent<SpriteRenderer>();
             if (visualRenderer) normalColor = visualRenderer.color;
+            fadeRenderers = visual.GetComponentsInChildren<SpriteRenderer>(true);
+            fadeColors = new Color[fadeRenderers.Length];
+            for (int i = 0; i < fadeRenderers.Length; i++) fadeColors[i] = fadeRenderers[i].color;
         }
     }
 
@@ -99,9 +131,20 @@ public class LilyPad : MonoBehaviour
         bool onTop = DuckStandingOnTop();
         if (onTop && !wasOnTop && state == State.Floating)
         {
-            // Aufsetzen: kurz runterdrücken
+            // Aufsetzen: kurz runterdrücken, spritzen, Wellen
             offset = -landDip;
             velocity = 0f;
+            if (splashOnLand) SplashAtEdges();
+            if (landRipple > 0f)
+            {
+                Bounds b = visualRenderer ? visualRenderer.bounds : col.bounds;
+                foreach (var w in WaterZone.All)
+                    if (w.ContainsX(b.center.x) && Mathf.Abs(w.SurfaceY - b.center.y) < 1.5f)
+                    {
+                        w.Disturb(b.center.x - b.extents.x * splashSpread, landRipple);
+                        w.Disturb(b.center.x + b.extents.x * splashSpread, landRipple);
+                    }
+            }
         }
         wasOnTop = onTop;
 
@@ -158,7 +201,25 @@ public class LilyPad : MonoBehaviour
                 }
                 break;
         }
-        body.MovePosition(startPos + Vector3.down * sunk);
+        // mit den Wellen auf und ab schaukeln (und leicht kippen), wie die Ente beim Schwimmen
+        float wave = 0f, tilt = 0f;
+        if (followWaves && state != State.Under)
+        {
+            var w = Water();
+            if (w)
+            {
+                Bounds b = col.bounds;
+                float half = Mathf.Max(b.extents.x, 0.1f);
+                float left = w.WaveAt(startPos.x - half * 0.8f), right = w.WaveAt(startPos.x + half * 0.8f);
+                wave = w.WaveAt(startPos.x) * waveFollow;
+                tilt = Mathf.Atan2(right - left, half * 1.6f) * Mathf.Rad2Deg * waveTilt;
+            }
+        }
+        Vector3 target = startPos + Vector3.down * sunk + Vector3.up * wave;
+        VerticalSpeed = (target.y - lastTargetY) / Mathf.Max(dt, 0.0001f); // für die Ente: wie schnell der Boden gerade hoch/runter geht
+        lastTargetY = target.y;
+        body.MovePosition(target);
+        body.MoveRotation(tilt);
         UpdateFade();
     }
 
@@ -183,6 +244,21 @@ public class LilyPad : MonoBehaviour
     // Hilfen
     // =====================================================================
 
+    // Wasser unter der Seerose (einmal suchen und merken)
+    WaterZone Water()
+    {
+        if (waterSearched && water) return water;
+        waterSearched = true;
+        float best = 2f;
+        foreach (var w in WaterZone.All)
+        {
+            if (!w.ContainsX(startPos.x)) continue;
+            float d = Mathf.Abs(w.SurfaceY - startPos.y);
+            if (d < best) { best = d; water = w; }
+        }
+        return water;
+    }
+
     // Steht die Ente oben drauf? Direkt bei der Ente nachfragen (zuverlässiger als Berührungs-Meldungen)
     bool DuckStandingOnTop()
     {
@@ -203,10 +279,16 @@ public class LilyPad : MonoBehaviour
     // Beim Sinken ausblenden, beim Auftauchen wieder einblenden
     void UpdateFade()
     {
-        if (!visualRenderer || sinkDepth <= 0f) return;
-        Color c = normalColor;
-        c.a *= Mathf.Lerp(1f, underwaterAlpha, sunk / sinkDepth);
-        visualRenderer.color = c;
+        if (fadeRenderers == null || sinkDepth <= 0f) return;
+        float a = Mathf.Lerp(1f, underwaterAlpha, sunk / sinkDepth);
+        // alle Teile ausblenden (Blatt UND Blüte), sonst bleibt die Blüte auf dem Wasser sichtbar
+        for (int i = 0; i < fadeRenderers.Length; i++)
+        {
+            if (!fadeRenderers[i]) continue;
+            Color c = fadeColors[i];
+            c.a *= a;
+            fadeRenderers[i].color = c;
+        }
     }
 
     // Spritzer am linken und rechten Rand der Seerose
@@ -214,12 +296,17 @@ public class LilyPad : MonoBehaviour
     {
         if (!splashEffect) return;
         Bounds b = visualRenderer ? visualRenderer.bounds : col.bounds;
-        float y = b.center.y;
-        Instantiate(splashEffect, new Vector3(b.min.x, y, 0f), Quaternion.identity);
-        Instantiate(splashEffect, new Vector3(b.max.x, y, 0f), Quaternion.identity);
+        float y = b.center.y + splashOffsetY;
+        float half = b.extents.x * splashSpread; // 1 = ganz am Rand, 0 = Mitte
+        Instantiate(splashEffect, new Vector3(b.center.x - half, y, 0f), Quaternion.identity);
+        Instantiate(splashEffect, new Vector3(b.center.x + half, y, 0f), Quaternion.identity);
     }
 
-    // Im Scene-Fenster anzeigen, wie tief sie sinkt
+    // =====================================================================
+    // Editor-Hilfen
+    // =====================================================================
+
+    // Im Scene View anzeigen, wie tief sie sinkt
     void OnDrawGizmosSelected()
     {
         if (!canSink) return;

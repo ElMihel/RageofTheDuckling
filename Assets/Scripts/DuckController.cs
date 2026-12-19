@@ -2,7 +2,8 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-// Ein Schlag der Combo (Pick, Pick, Kopfnuss). Alle Zeiten in Sekunden ab Beginn des Schlags.
+// ComboHit: ein Schlag der Combo (Pick, Pick, Kopfnuss). Alle Zeiten in Sekunden ab Beginn des Schlags.
+// Schaden macht jeder Schlag gleich viel (Peck Damage an der Ente).
 [System.Serializable]
 public class ComboHit
 {
@@ -18,7 +19,6 @@ public class ComboHit
     public float lungeStart = 0f;
     [Tooltip("Tempo des Satzes nach vorne.")]
     public float lungeSpeed = 5f;
-    public int damage = 1;
     [Tooltip("Wie weit Gegner wegfliegen (1 = normal).")]
     public float knockback = 1f;
     [Tooltip("Einfrieren beim Treffer (Sekunden).")]
@@ -26,19 +26,20 @@ public class ComboHit
     [Tooltip("Bildschirmwackeln beim Treffer.")]
     public float shake = 0.1f;
 
+    // Leerer Schlag (für den Inspector)
     public ComboHit() { }
 
     // Schlag mit allen Werten auf einmal anlegen (für die Standard-Combo)
     public ComboHit(string clip, float duration, float activeStart, float activeEnd, float lungeStart,
-                    float lungeSpeed, int damage, float knockback, float hitStop, float shake)
+                    float lungeSpeed, float knockback, float hitStop, float shake)
     {
         this.clip = clip; this.duration = duration; this.activeStart = activeStart; this.activeEnd = activeEnd;
-        this.lungeStart = lungeStart; this.lungeSpeed = lungeSpeed; this.damage = damage;
+        this.lungeStart = lungeStart; this.lungeSpeed = lungeSpeed;
         this.knockback = knockback; this.hitStop = hitStop; this.shake = shake;
     }
 }
 
-// Steuerung der Ente: Laufen, Springen, Doppelsprung mit Salto, Dash, Sturzflug,
+// DuckController: Steuerung der Ente – Laufen, Springen, Doppelsprung mit Salto, Dash, Sturzflug,
 // Combo-Angriff, Schwimmen, Hoch-/Runterschauen, Treffer und Sounds.
 [RequireComponent(typeof(Rigidbody2D))]
 public class DuckController : MonoBehaviour
@@ -83,13 +84,31 @@ public class DuckController : MonoBehaviour
     [Tooltip("Höhe der Körpermitte über den Füßen (Einheiten). Um diesen Punkt wird gedreht.")]
     public float flipCenterHeight = 0.45f;
 
-    [Header("Dash (Shift / Controller RB)")]
+    [Header("Controller-Vibration (x = links tief, y = rechts hoch, z = Dauer)")]
+    [Tooltip("Beim Start vom Sturzflug (kurz, leicht)")]
+    public Vector3 rumbleDownDashStart = new Vector3(0.1f, 0.25f, 0.08f);
+    [Tooltip("Sturzflug trifft Boden oder Gegner (kräftiger Schlag)")]
+    public Vector3 rumbleDownDashImpact = new Vector3(0.7f, 0.5f, 0.18f);
+    [Tooltip("Ente wird getroffen")]
+    public Vector3 rumbleHurt = new Vector3(0.8f, 0.6f, 0.3f);
+    [Tooltip("Wutanfall startet (langes Wummern)")]
+    public Vector3 rumbleRage = new Vector3(1f, 0.4f, 0.6f);
+    [Tooltip("Gesamtstärke (0 = aus)")]
+    [Range(0f, 1f)] public float rumbleStrength = 1f;
+
+    [Header("Dash (Shift / Controller RT)")]
     public float dashSpeed = 18f;
     public float dashDuration = 0.15f;
     [Tooltip("Wartezeit, bis man wieder dashen kann.")]
     public float dashCooldown = 0.35f;
+    [Tooltip("Dash nach oben: so viel schneller/weiter als der normale Dash (1 = gleich, 0.7 = kürzer, 1.3 = weiter)")]
+    public float upDashPower = 1f;
+    [Tooltip("Dash nach oben: wie viel Schwung danach noch nach oben weiterträgt (0 = stoppt sofort, 0.35 = wie bisher)")]
+    public float upDashCarry = 0.35f;
     [Tooltip("Wie oft man pro Sprung in der Luft dashen darf.")]
     public int airDashes = 1;
+    [Tooltip("Pro Sprung nur EIN Dash nach oben (weitere Dashes gehen dann nur zur Seite/nach unten). Verhindert, dass man immer höher kommt.")]
+    public bool oneUpDashPerJump = true;
     [Tooltip("Abstand zwischen den Nachbildern in Sekunden (0 = keine Nachbilder).")]
     public float ghostInterval = 0.03f;
     public float ghostLifetime = 0.2f;
@@ -104,7 +123,32 @@ public class DuckController : MonoBehaviour
     [Tooltip("Die Ente neigt sich in die Dash-Richtung.")]
     public bool rotateWithDash = true;
 
-    [Header("Sturzflug (in der Luft: unten + Springen)")]
+    [Header("Stier-Dash (Dash wirft Gegner über die Ente nach hinten)")]
+    [Tooltip("Der Dash rammt Gegner auf dem Weg, wirft sie hinter die Ente und betäubt sie kurz.")]
+    public bool ramEnabled = true;
+    [Tooltip("Schaden beim Rammen (0 = nur wegwerfen und betäuben). Rammen füllt die Wut-Leiste nicht.")]
+    public int ramDamage = 0;
+    [Tooltip("So schnell fliegen gerammte Gegner nach HINTEN (entgegen der Dash-Richtung).")]
+    public float ramBackSpeed = 4f;
+    [Tooltip("So hoch werden sie dabei über die Ente geworfen (Geschwindigkeit nach oben).")]
+    public float ramUpSpeed = 10f;
+    [Tooltip("So weit VOR der Ente werden Gegner schon gerammt (Einheiten). Größer = man bleibt nie vor einem Gegner stehen.")]
+    public float ramReach = 0.6f;
+    [Tooltip("So lange sind gerammte Gegner betäubt.")]
+    public float ramStunTime = 0.8f;
+    [Tooltip("Trifft der Dash in der Luft einen Gegner, gibt es den Doppelsprung zurück.")]
+    public bool ramRefillsJump = true;
+    [Tooltip("So lange nach einem Dash tut die Berührung von Gegnern nicht weh (falls man mitten in ihnen landet). Zungen treffen trotzdem.")]
+    public float postDashGraceTime = 0.3f;
+    [Tooltip("Kurzes Einfrieren beim Rammen (Sekunden). Wird mit jedem Combo-Treffer etwas länger. 0 = aus.")]
+    public float ramHitStop = 0.05f;
+    [Tooltip("Bildschirmwackeln beim Rammen: Stärke und Dauer.")]
+    public Vector2 ramShake = new Vector2(0.25f, 0.15f);
+    public Sfx ramSound;
+    [Tooltip("Optional: Effekt an der Stelle, wo gerammt wird.")]
+    public GameObject ramEffect;
+
+    [Header("Sturzflug (in der Luft: Tastatur S + Leertaste, Controller unten + X)")]
     [Tooltip("So lange bleibt die Ente vor dem Sturz kurz in der Luft stehen.")]
     public float downDashWindup = 0.08f;
     public float downDashSpeed = 28f;
@@ -115,11 +159,36 @@ public class DuckController : MonoBehaviour
     [Tooltip("Schaden, wenn man im Sturz direkt auf einen Gegner trifft.")]
     public int downDashDamage = 2;
     [Tooltip("Trefferzone an den Füßen beim Sturzflug (Breite, Höhe). Klein = man muss den Gegner wirklich berühren.")]
-    public Vector2 downDashHitSize = new Vector2(0.7f, 0.25f);
+    public Vector2 downDashHitSize = new Vector2(1.1f, 0.35f);
+    [Tooltip("Sturzflug: so viel breiter (links + rechts zusammen) als die Ente wird geprüft. Hilft, wenn man nur knapp am Rand eines Gegners landet.")]
+    public float downDashEdgeTolerance = 0.3f;
+    [Tooltip("Zielhilfe: So weit links/rechts von der Ente wird beim Start des Sturzflugs nach einem Gegner darunter gesucht. 0 = aus.")]
+    public float downDashAssistRange = 1.3f;
+    [Tooltip("So schnell zieht die Zielhilfe die Ente im Fallen zum Gegner hin (Einheiten pro Sekunde).")]
+    public float downDashAssistSpeed = 9f;
+    [Tooltip("Toleranz: Drückt man S bis zu so viele Sekunden NACH dem Doppelsprung, wird daraus doch noch ein Sturzflug (Doppelsprung kommt zurück).")]
+    public float downDashLateWindow = 0.15f;
     [Tooltip("So lange ist ein Gegner betäubt, wenn man ihn mit dem Sturzflug direkt trifft.")]
     public float downDashStunTime = 1.5f;
     [Tooltip("So hoch prallt die Ente nach einem Sturzflug-Treffer auf einen Gegner zurück.")]
-    public float pogoBounce = 13f;
+    public float pogoBounce = 15f;
+    [Range(0.1f, 1f), Tooltip("Schweben am höchsten Punkt nach dem Abprall: so stark wirkt die Schwerkraft dort (1 = normal, 0.4 = schwebt deutlich).")]
+    public float pogoApexGravity = 0.4f;
+    [Tooltip("In diesem Bereich um den höchsten Punkt wird geschwebt (Geschwindigkeit nach oben/unten). Größer = längeres Schweben.")]
+    public float pogoApexSpeed = 3.5f;
+    [Tooltip("Höchstens so lange wird nach dem Abprall geschwebt (Sekunden). Danach fällt die Ente normal.")]
+    public float pogoFloatMaxTime = 0.3f;
+
+    [Header("Ketten-Flow (von Gegner zu Gegner)")]
+    [Tooltip("Nach einem Abprall startet der nächste Sturzflug sofort (ohne kurzes Stehenbleiben in der Luft)")]
+    public bool chainInstantDive = true;
+    [Tooltip("Zielhilfe bei Ketten: so weit seitlich wird der nächste Gegner gesucht (Einheiten)")]
+    public float chainAssistRange = 2.6f;
+    [Tooltip("Zielhilfe bei Ketten: so schnell wird seitlich zum Gegner gezogen")]
+    public float chainAssistSpeed = 14f;
+    [Tooltip("Beim Abprallen das Lauf-Tempo behalten (wenn du eine Richtung hältst), statt seitlich auf 0 zu bremsen")]
+    public bool pogoKeepMomentum = true;
+
     [Tooltip("So lange sind Gegner betäubt, die nur von der Schockwelle beim Aufprall getroffen werden (0 = gar nicht).")]
     public float stompStunTime = 0.6f;
     [Tooltip("Reichweite der Schockwelle beim Aufprall auf den Boden.")]
@@ -134,6 +203,20 @@ public class DuckController : MonoBehaviour
     public float stompRecoverTime = 0.25f;
     [Tooltip("An: Sturzflug geht nur nach einem Doppelsprung.")]
     public bool downDashOnlyAfterDoubleJump = false;
+
+    [Header("Sturzflug-Kette (Gegner nacheinander treffen, ohne zu landen)")]
+    [Tooltip("Zusätzliches Einfrieren pro Kettenglied (Sekunden).")]
+    public float chainHitStopBonus = 0.015f;
+    [Tooltip("Zusätzliches Bildschirmwackeln pro Kettenglied.")]
+    public float chainShakeBonus = 0.06f;
+    [Tooltip("Sound bei jedem Sturzflug-Treffer. Wird mit jedem Kettenglied höher.")]
+    public Sfx chainHitSound;
+    [Tooltip("So viel höher wird der Ton pro Kettenglied (0.08 = etwa ein Halbton).")]
+    public float chainPitchStep = 0.08f;
+    [Tooltip("Optional: Prefab mit PopupText-Skript, zeigt ab dem 2. Treffer \"x2!\", \"x3!\" ... über der Ente.")]
+    public PopupText chainPopup;
+    [Tooltip("Position der Anzeige über den Füßen der Ente.")]
+    public float chainPopupHeight = 1.4f;
 
     [Header("Boden-Check")]
     public Transform groundCheck;
@@ -172,11 +255,13 @@ public class DuckController : MonoBehaviour
     public float respawnBlinkTime = 1.5f;
 
     [Header("Combo: Pick, Pick, Kopfnuss")]
+    [Tooltip("Schaden JEDES Schnabelhiebs – immer gleich, egal welcher Combo-Schlag (nur Wut macht mehr). So weiß man immer, wie viele Treffer ein Gegner braucht.")]
+    public int peckDamage = 1;
     public ComboHit[] combo = new ComboHit[]
     {
-        new ComboHit("Attack1", 0.25f, 0.05f, 0.14f, 0f,    5f, 1, 1f,   0.05f, 0.10f),
-        new ComboHit("Attack2", 0.25f, 0.05f, 0.14f, 0f,    5f, 1, 1f,   0.05f, 0.10f),
-        new ComboHit("Attack3", 0.50f, 0.24f, 0.34f, 0.20f, 9f, 2, 1.8f, 0.12f, 0.30f),
+        new ComboHit("Attack1", 0.25f, 0.05f, 0.14f, 0f,    5f, 1f,   0.05f, 0.10f),
+        new ComboHit("Attack2", 0.25f, 0.05f, 0.14f, 0f,    5f, 1f,   0.05f, 0.10f),
+        new ComboHit("Attack3", 0.50f, 0.24f, 0.34f, 0.20f, 9f, 1.8f, 0.12f, 0.30f),
     };
     [Tooltip("So lange nach einem Schlag darf man noch drücken, um die Combo fortzusetzen.")]
     public float comboWindow = 0.3f;
@@ -188,15 +273,99 @@ public class DuckController : MonoBehaviour
     public bool lungeOnlyNearEnemy = true;
     [Tooltip("So weit vor der Ente wird nach einem Gegner gesucht.")]
     public float lungeSearchDistance = 1.5f;
+    [Tooltip("Der Satz nach vorne läuft so viel länger als die Trefferzeit (Sekunden). Mehr = die Ente schreitet weiter voran.")]
+    public float lungeExtraTime = 0.08f;
+    [Tooltip("Dasselbe nur für den letzten Schlag (Kopfnuss). Kleiner = die Ente gleitet bei der Kopfnuss weniger weit.")]
+    public float finisherLungeExtraTime = 0f;
+    [Tooltip("Bei der Kopfnuss gleitet die Ente nur mit diesem Anteil des Tempos (1 = voll, 0.6 = deutlich kürzer).")]
+    [Range(0.1f, 1f)] public float finisherLungeScale = 0.7f;
+    [Tooltip("Getroffene Gegner werden beim Satz nach vorne mitgeschoben, statt den Satz zu stoppen.")]
+    public bool carryEnemies = true;
+    [Tooltip("So schnell werden mitgenommene Gegner geschoben (1 = genauso schnell wie die Ente).")]
+    public float carryStrength = 1.1f;
+    [Tooltip("Wenn der Satz vorbei ist, gleitet der Gegner mit diesem Anteil des Tempos weiter (0 = bleibt sofort stehen, 1 = rutscht voll weiter).")]
+    [Range(0f, 1f)] public float carryRelease = 0.3f;
+    [Tooltip("So lange tun Gegner nach dem Schieben bei Berührung nicht weh (Sekunden).")]
+    public float carryDamageGrace = 0.35f;
+    [Tooltip("Abstand, den die Ente beim Schieben zum Gegner hält (Einheiten). Größer = sie steht nicht im Gegner drin.")]
+    public float carryGap = 0.4f;
+    [Tooltip("Beim Schlagen geht die Ente nie näher als so an einen Gegner heran (Einheiten). Die rote Angriffsbox muss weiter reichen!\n" +
+             "In der Scene als cyan Linie vor der Ente zu sehen.")]
+    public float approachGap = 0.7f;
+    [Tooltip("Panzer (Krebs): so nah läuft die Ente beim Schlagen ran (Einheiten). Klein = Schnabel direkt am Panzer.")]
+    public float shellGap = 0.04f;
+    [Tooltip("Panzer (Krebs): der Schnabel klongt erst, wenn die Ente höchstens so weit weg ist. Vorher geht sie mit dem Schlag weiter ran.")]
+    public float shellPeckReach = 0.1f;
+    [Tooltip("Steckt die Ente in einem Gegner mit Panzer, wird sie so schnell rausgeschoben.")]
+    public float shieldPushOutSpeed = 6f;
+    [Tooltip("Wie lange das Spiel bei Treffern kurz einfriert (1 = wie eingestellt, 0.5 = halb so lang, 0 = gar nicht). Zu viel fühlt sich wie Lag an.")]
+    [Range(0f, 1.5f)] public float hitStopScale = 0.6f;
+    [Tooltip("Der letzte Schlag der Combo schiebt nicht, sondern lässt den Gegner wegfliegen (Knockback der Kopfnuss).")]
+    public bool finisherKnocksAway = true;
+    [Tooltip("So fliegt der Gegner bei der Kopfnuss weg: X = nach hinten, Y = nach oben. Gilt für alle Gegner, egal was am Gegner eingestellt ist.")]
+    public Vector2 finisherKnockback = new Vector2(7f, 4f);
+    [Tooltip("Nach jedem Treffer tun Gegner so lange bei Berührung nicht weh (Sekunden). Damit fühlt sich Schlagen sicher an.")]
+    public float safeAfterHit = 0.4f;
     [Tooltip("Rückstoß für die Ente selbst, wenn ein Schlag trifft (0 = keiner).")]
     public float hitRecoil = 3f;
     public float hitRecoilTime = 0.1f;
+    [Tooltip("So lange rutscht die Ente zurück, wenn sie von außen weggestoßen wird (z. B. Schnabel prallt am Panzer ab).")]
+    public float pushBackTime = 0.15f;
     [Tooltip("Mitte der Trefferzone vor dem Schnabel.")]
     public Transform attackPoint;
     [Tooltip("Größe der Trefferzone.")]
     public Vector2 attackSize = new Vector2(0.9f, 0.6f);
     public LayerMask enemyLayer;
     public GameObject hitEffect;
+
+    [Header("Zorn (Leiste füllen, mit Q / Controller Y Wutanfall auslösen)")]
+    [Tooltip("So viel Zorn passt in die Leiste.")]
+    public float rageMax = 100f;
+    [Tooltip("Zorn pro Pick-Treffer.")]
+    public float rageOnPick = 6f;
+    [Tooltip("Zorn pro Sturzflug-Treffer.")]
+    public float rageOnDownDash = 9f;
+    [Tooltip("Combo-Bonus: Jeder weitere Treffer in einer Kette gibt so viel MEHR (0.5 = x2 gibt 1,5-fach, x3 gibt 2-fach ...).")]
+    public float rageComboBonus = 0.5f;
+    [Tooltip("So viel Zorn geht verloren, wenn die Ente getroffen wird.")]
+    public float rageLossOnHurt = 20f;
+    [Tooltip("Nach so vielen Sekunden ohne Treffer fängt die Leiste an, sich zu leeren.")]
+    public float rageDecayDelay = 3f;
+    [Tooltip("So schnell leert sie sich dann (Zorn pro Sekunde).")]
+    public float rageDecaySpeed = 4f;
+    [Tooltip("So lange dauert der Wutanfall (Sekunden).")]
+    public float rageDuration = 6f;
+    [Tooltip("Im Wutanfall kann die Ente nicht verletzt werden (Gegner, Zunge, Berührung). Der Hecht holt sie trotzdem.")]
+    public bool rageInvincible = true;
+    [Tooltip("Optional: Sound, wenn im Wutanfall ein Treffer an der Ente abprallt.")]
+    public Sfx rageBlockSound;
+    [Tooltip("Schaden im Wutanfall wird damit malgenommen.")]
+    public float rageDamageMultiplier = 2f;
+    [Tooltip("So viel schneller laufen die Picks im Wutanfall (1.3 = 30 % schneller).")]
+    public float rageAttackSpeed = 1.3f;
+    [Tooltip("Im Wutanfall gibt es keine Wartezeit zwischen Dashes.")]
+    public bool rageNoDashCooldown = true;
+    [Tooltip("Färbung der Ente im Wutanfall (pulsiert).")]
+    public Color rageTint = new Color(1f, 0.35f, 0.25f);
+    [Tooltip("Optional: Dampf-Partikel (Kind-Objekt der Ente), laufen nur im Wutanfall.")]
+    public ParticleSystem rageSteam;
+    [Tooltip("Beim Auslösen des Wutanfalls.")]
+    public Sfx rageStartSound;
+    [Tooltip("Wenn der Wutanfall vorbei ist.")]
+    public Sfx rageEndSound;
+    [Tooltip("Einmal, wenn die Leiste voll wird.")]
+    public Sfx rageReadySound;
+    [Tooltip("TEST: Wut hört nicht auf (zum Einstellen von Dampf, Farbe usw.). Vor dem Abgeben ausmachen!")]
+    public bool testEndlessRage = false;
+    [Tooltip("TEST: Wutleiste ist immer voll, und die Wut-Taste löst das Losbrechen JEDES MAL neu aus (auch mitten in der Wut).\n" +
+             "Zum Einstellen von Losbrech-Bildern, Sound, Puff, Wackeln. Vor dem Abgeben ausmachen!")]
+    public bool testRageAlwaysReady = false;
+    [Tooltip("Bilder, die beim Auslösen der Wut kurz abwechselnd gezeigt werden (1-2-1-2 …)")]
+    public Sprite[] rageBurstFrames;
+    [Tooltip("So lange werden die Wut-Bilder gezeigt (Sekunden)")]
+    public float rageBurstTime = 0.5f;
+    [Tooltip("So schnell wechseln die Bilder (pro Sekunde)")]
+    public float rageBurstFps = 12f;
 
     [Header("Grafik")]
     [Tooltip("Kind-Objekt mit SpriteRenderer und Animator. Sprite-Pivot unten!")]
@@ -216,9 +385,7 @@ public class DuckController : MonoBehaviour
     public float lookDelay = 0.35f;
     [Tooltip("Dauer der Animationen 'LookUp' / 'LookDown'. Danach bleibt das letzte Bild stehen.")]
     public float lookAnimDuration = 0.2f;
-    [Tooltip("Auch in der Luft (z. B. beim Hochschleudern) mit S nach unten schauen.")]
-    public bool lookDownInAir = true;
-    [Tooltip("So lange muss man S in der Luft halten, bis die Kamera runterfährt.")]
+    [Tooltip("Nach einem Sprungblatt: so lange muss man W/S in der Luft halten, bis die Kamera fährt.")]
     public float lookDownAirDelay = 0.12f;
 
     [Header("Schwimmen")]
@@ -236,6 +403,19 @@ public class DuckController : MonoBehaviour
     public float waterHurtBrake = 8f;
     [Tooltip("So tief liegt die Ente im Wasser (Füße unter der Oberfläche, Einheiten).")]
     public float floatDepth = 0.35f;
+    [Tooltip("Wie stark die Ente mit den Wellen mitwippt (0 = gar nicht, 1 = genau mit der Welle).")]
+    public float waveBob = 1f;
+    [Tooltip("So tief bleibt die Ente beim Hochwippen MINDESTENS im Wasser (Einheiten), damit die Beine nie rausschauen.\n" +
+             "Gleich Float Depth = wippt gar nicht über die normale Höhe hinaus, 0 = darf bis ganz an die Oberfläche.")]
+    public float minSubmerge = 0.25f;
+    [Tooltip("Sturzflug ins Wasser: mit dieser Geschwindigkeit taucht sie ein (größer = taucht tiefer ab).")]
+    public float downDashDiveSpeed = 7f;
+    [Tooltip("Sturzflug ins Wasser: so tief darf sie höchstens unter ihre normale Schwimmhöhe (Einheiten).")]
+    public float downDashDiveDepth = 1.2f;
+    [Tooltip("Sturzflug beim Schwimmen: so tief taucht die Ente nur kurz ein (Einheiten).")]
+    public float waterDiveDepth = 0.25f;
+    [Tooltip("Sturzflug beim Schwimmen: so schnell geht es dabei runter.")]
+    public float waterDiveSpeed = 3f;
     [Tooltip("Wie stark das Wasser die Ente nach oben drückt.")]
     public float buoyancy = 45f;
     [Tooltip("Wie schnell das Auf-und-ab-Wippen aufhört (klein = wippt länger).")]
@@ -254,7 +434,7 @@ public class DuckController : MonoBehaviour
     public bool attackInWater = false;
 
     [Header("Sounds")]
-    [Tooltip("Ein Sound pro Combo-Schlag (1, 2, 3).")]
+    [Tooltip("Ein Sound pro Combo-Treffer (1, 2, 3). Schlägt die Ente ins Leere, kommt immer der erste.")]
     public Sfx[] comboSounds = new Sfx[3];
     public Sfx jumpSound;
     [Tooltip("Leer = Jump Sound etwas höher.")]
@@ -293,12 +473,29 @@ public class DuckController : MonoBehaviour
     // =====================================================================
 
     public int Facing => facing;
-    public int LookDirection => lookDir;          // 1 = hoch, -1 = runter, 0 = normal
+    public int LookDirection => lookDir;
+    public bool IsGroundedNow => grounded;
+    // Level-Ende: Ente läuft von selbst in diese Richtung (1 = rechts, -1 = links, 0 = normal steuern)
+    public void SetAutoWalk(int dir) => autoWalk = dir;
+    // Steuerung sperren (z. B. solange der Level-Titel zu sehen ist)
+    public void SetInputLocked(bool locked) => inputLocked = locked;
+    public bool IsInputLocked => inputLocked;
+    bool inputLocked;
+    int autoWalk;          // 1 = läuft allein nach rechts, -1 = nach links, 0 = normal steuern
     public bool IsGrounded => grounded || swimming;
+    // Für die Kamera: Ente prallt gerade von einem Gegner ab (bis sie landet, springt oder dasht)
+    public bool PogoBouncing => pogoCamActive;
+    public float PogoAnchorY => pogoAnchorY;
     public bool IsSwimming => swimming;
     public bool IsDashing => Dashing;
     public bool IsDownDashing => downDashing;
+    public Vector2 DashDirection => dashVector;
+    public bool IsAttacking => Attacking;
+    public bool AttackProtectsFront => attackProtectsFront;
     public int Hearts => hearts;
+    public float RageFraction => rageMax > 0f ? rage / rageMax : 0f;           // 0..1, Füllstand der Leiste
+    public bool RageReady => !raging && rage >= rageMax;                       // voll, kann ausgelöst werden
+    public bool IsRaging => raging;                                            // Wutanfall läuft
 
     // =====================================================================
     // Interne Werte
@@ -310,13 +507,19 @@ public class DuckController : MonoBehaviour
     float baseGravity;
     float moveInput, verticalInput;
     bool downHeld, jumpHeld, attackPressed, dashPressed;
+    bool downDashPressed, jumpWithDown, downJustPressed, downHeldBefore;
+    float lastDoubleJumpTime = -10f;
+    float lastAirSpaceTime = -10f;
+    Collider2D downDashTarget; // Zielhilfe: Gegner, zu dem der Sturzflug hinzieht
     int facing = 1;
 
     // Boden und Springen
     bool grounded, wasGrounded;
     float coyoteTimer, jumpBufferTimer, windupTimer, lastFallSpeed;
     bool windingUp, straightJump, bounceLaunch;
+    bool leafAirLook;      // vom Sprungblatt hochgeschleudert: darf in der Luft schauen
     int airJumpsLeft;
+    readonly Collider2D[] groundHits = new Collider2D[8];
     bool usedDoubleJump;
     float flipTimer = -1f;
 
@@ -324,18 +527,52 @@ public class DuckController : MonoBehaviour
     float dashTimer = -1f, dashCooldownTimer, ghostTimer;
     int airDashesLeft;
     Vector2 dashVector = Vector2.right;
+    bool upDashUsed;  // schon einen Dash nach oben in diesem Sprung gemacht
+    float postDashGrace; // kurz nach dem Dash keine Berührungs-Schäden
+    int ramCount;        // gerammte Gegner in diesem Dash
+
+    bool dashMayGoUp; // darf der aktuelle Dash beim Lenken nach oben gehen?
 
     // Sturzflug
     bool canDownDash = true, downDashing;
     float downDashWindupTimer, downDashAnimTimer, stompRecoverTimer;
+    int chainCount; // Gegner, die seit dem letzten Bodenkontakt per Sturzflug getroffen wurden
+
+    // Zorn
+    float rage, rageTimer, rageIdleTimer;
+    bool raging, ragePressed;
+    float rageBlockTimer;
+    float pogoGrace; // kurz nach dem Abprall: nicht vom Gegner abrutschen
+    bool pogoFloat;
+    float pogoFloatTime;
+    bool chainDive; // aktueller Sturzflug ist Teil einer Kette (stärkere Zielhilfe)
+    bool pogoCamActive;
+    float pogoAnchorY;  // nach dem Abprall: am höchsten Punkt kurz schweben
     readonly HashSet<Collider2D> hitThisDash = new HashSet<Collider2D>();
+    readonly HashSet<Collider2D> rammedThisDash = new HashSet<Collider2D>();
+    // pro Gegner nur einmal zählen, auch wenn er mehrere Collider hat (z. B. Krebs mit Körper + Schere)
+    readonly HashSet<Object> rammedEnemies = new HashSet<Object>();
+    readonly HashSet<Object> stompedEnemies = new HashSet<Object>();
+    readonly HashSet<Object> peckedEnemies = new HashSet<Object>();
 
     // Angriff
     float attackTimer = -1f, cooldownTimer, comboTimer, recoilTimer;
     int comboIndex = -1;
     bool attackQueued, lungeBlocked, lungeEnabled = true;
     Vector3 attackOffset;
+    HitFeel hitFeel;
     readonly HashSet<Collider2D> hitThisAttack = new HashSet<Collider2D>();
+    readonly Dictionary<Rigidbody2D, Collider2D> carried = new Dictionary<Rigidbody2D, Collider2D>();
+    bool wasLunging;
+    bool attackSoundPlayed;
+    float pushBackTimer, pushBackSpeed, pushBackDuration = 0.15f;
+    float frontGapSmooth = 1f;
+    const float GapRecoverSpeed = 5f;   // wie schnell die Ente nach dem Abbremsen wieder anzieht (pro Sekunde)
+    const float CarryCatchUp = 12f;     // Gegner etwas schneller schieben, wenn die Ente zu nah dran ist
+    const float CarryCatchUpMax = 3f;   // ... aber höchstens so viel extra (sonst schießt er weg)
+    bool diveSweepValid;
+    float diveSweepLastY;
+    readonly RaycastHit2D[] carryCastBuffer = new RaycastHit2D[4];
 
     // Leben und Gegner
     int hearts;
@@ -353,6 +590,12 @@ public class DuckController : MonoBehaviour
     WaterZone currentWater;
     bool swimming;
     float swimJumpGrace;
+    bool diving;          // nach Sturzflug ins Wasser: darf tiefer abtauchen
+    float lastStandTime;  // wann sie zuletzt sicher stand (gegen kurzes Flackern der Fall-Animation an Kanten/Nahtstellen)
+    bool shallowDive;     // Sturzflug beim Schwimmen: nur minimal eintauchen
+    float lastWaterDiveTime = -10f;
+    const float WaterDiveCooldown = 0.35f;
+    bool dashInWater;     // Dash im Wasser gestartet: nicht nach unten lenken
     float lastSplashTime = -10f;
     bool feetWereAboveWater = true;
     float lastAnimTime = -1f;
@@ -361,6 +604,7 @@ public class DuckController : MonoBehaviour
 
     // Grafik
     SpriteRenderer visualRenderer;
+    float rageBurstTimer;
     Vector3 visualBasePos, visualBaseScale = Vector3.one;
     Vector2 squash = Vector2.one;
     Color visualColor = Color.white;
@@ -372,6 +616,8 @@ public class DuckController : MonoBehaviour
     static readonly int FlashAmountId = Shader.PropertyToID("_FlashAmount");
 
     bool Attacking => attackTimer >= 0f;
+    bool IsFinisher => combo != null && comboIndex == combo.Length - 1;
+    float LungeExtra => IsFinisher ? finisherLungeExtraTime : lungeExtraTime;
     bool Dashing => dashTimer >= 0f;
     ComboHit CurrentHit => (combo != null && comboIndex >= 0 && comboIndex < combo.Length) ? combo[comboIndex] : null;
 
@@ -400,6 +646,7 @@ public class DuckController : MonoBehaviour
             normalOrderInLayer = visualRenderer.sortingOrder;
         }
         if (attackPoint) attackOffset = attackPoint.localPosition;
+        hitFeel = GetComponent<HitFeel>();
 
         // keine Reibung: sonst bremst eine Wand den Sprung, wenn man dagegen läuft
         if (bodyCollider)
@@ -422,12 +669,14 @@ public class DuckController : MonoBehaviour
         UpdateSwim();
         UpdateSortingAndTrail();
         UpdateStepSounds();
+        HandleDash();           // zuerst: ein neuer Dash schaltet sofort "durch Gegner hindurch" ein
         UpdateEnemyCollision();
         CheckContactDamage();
-        HandleDash();
+        HandleDownDashInput();
         HandleJump();
         HandleAttack();
         HandleLook();
+        UpdateRage();
         UpdateVisual();
         UpdateAnimation();
     }
@@ -435,6 +684,17 @@ public class DuckController : MonoBehaviour
     // Nachbilder erst hier erzeugen: dann hat der Animator schon das aktuelle Dash-Bild gesetzt
     void LateUpdate()
     {
+        // Wut bricht los: eigene Bilder abwechselnd zeigen (nach dem Animator, damit er sie nicht überschreibt;
+        // läuft auch im kurzen Einfrieren weiter)
+        if (rageBurstTimer > 0f && visualRenderer && rageBurstFrames != null && rageBurstFrames.Length > 0)
+        {
+            float elapsed = rageBurstTime - rageBurstTimer;
+            int i = (int)(elapsed * rageBurstFps) % rageBurstFrames.Length;
+            if (rageBurstFrames[i]) visualRenderer.sprite = rageBurstFrames[i];
+            rageBurstTimer -= Time.unscaledDeltaTime;
+            if (rageBurstTimer <= 0f) currentAnim = null; // danach normale Animation wieder sauber starten
+        }
+
         if (!Dashing || ghostInterval <= 0f) return;
         ghostTimer -= Time.deltaTime;
         if (ghostTimer <= 0f)
@@ -455,13 +715,13 @@ public class DuckController : MonoBehaviour
         if (Dashing)
         {
             rb.gravityScale = 0f;
-            rb.linearVelocity = dashVector * dashSpeed;
+            rb.linearVelocity = dashVector * dashSpeed * (dashVector.y > 0.3f ? upDashPower : 1f);
             return;
         }
         if (downDashing)
         {
             rb.gravityScale = 0f;
-            rb.linearVelocity = downDashWindupTimer > 0f ? Vector2.zero : new Vector2(0f, -downDashSpeed);
+            rb.linearVelocity = downDashWindupTimer > 0f ? Vector2.zero : new Vector2(DownDashAssistX(), -downDashSpeed);
             return;
         }
         if (hurtTimer > 0f)
@@ -480,9 +740,7 @@ public class DuckController : MonoBehaviour
     // Beim Beenden die Kollision zwischen Ente und Gegnern wieder normal stellen
     void OnDisable()
     {
-        for (int layer = 0; layer < 32; layer++)
-            if ((enemyLayer.value & (1 << layer)) != 0)
-                Physics2D.IgnoreLayerCollision(gameObject.layer, layer, false);
+        SetEnemyCollision(false);
     }
 
     // =====================================================================
@@ -510,6 +768,23 @@ public class DuckController : MonoBehaviour
             if (gp.dpad.right.isPressed) x = 1f;
         }
         moveInput = Mathf.Clamp(x, -1f, 1f);
+        if (inputLocked && autoWalk == 0)
+        {
+            // gesperrt: Ente steht still, keine Taste wirkt
+            moveInput = 0f;
+            verticalInput = 0f; downHeld = false; jumpHeld = false;
+            downDashPressed = dashPressed = ragePressed = attackPressed = false;
+            return;
+        }
+        if (autoWalk != 0)
+        {
+            // Level-Ende: Ente läuft von selbst, alle Tasten aus
+            moveInput = autoWalk;
+            verticalInput = 0f; downHeld = false; jumpHeld = false;
+            downDashPressed = dashPressed = ragePressed = attackPressed = false;
+            facing = autoWalk;
+            return;
+        }
 
         float y = 0f;
         if (kb != null)
@@ -529,10 +804,23 @@ public class DuckController : MonoBehaviour
 
         bool jumpPressed = (kb != null && kb.spaceKey.wasPressedThisFrame) || (gp != null && gp.buttonSouth.wasPressedThisFrame);
         jumpHeld = (kb != null && kb.spaceKey.isPressed) || (gp != null && gp.buttonSouth.isPressed);
-        if (jumpPressed) jumpBufferTimer = jumpBuffer;
+        if (jumpPressed)
+        {
+            jumpBufferTimer = jumpBuffer;
+            jumpWithDown = kb != null && kb.spaceKey.wasPressedThisFrame && downHeld; // Tastatur: S + Leertaste
+        }
+
+        // Sturzflug: Tastatur S + Leertaste, Controller unten + X
+        downDashPressed = downHeld && ((kb != null && kb.spaceKey.wasPressedThisFrame)
+                                       || (gp != null && gp.buttonWest.wasPressedThisFrame));
+        downJustPressed = downHeld && !downHeldBefore;
+        downHeldBefore = downHeld;
+        if (kb != null && kb.spaceKey.wasPressedThisFrame && !grounded) lastAirSpaceTime = Time.time; // für "erst Leertaste, dann S"
 
         dashPressed = (kb != null && (kb.leftShiftKey.wasPressedThisFrame || kb.rightShiftKey.wasPressedThisFrame))
-                      || (gp != null && gp.rightShoulder.wasPressedThisFrame);
+                      || (gp != null && gp.rightTrigger.wasPressedThisFrame);
+
+        ragePressed = (kb != null && kb.qKey.wasPressedThisFrame) || (gp != null && gp.buttonNorth.wasPressedThisFrame);
 
         attackPressed = (kb != null && kb.jKey.wasPressedThisFrame)
                         || (mouse != null && mouse.leftButton.wasPressedThisFrame)
@@ -559,22 +847,56 @@ public class DuckController : MonoBehaviour
     void CheckGround()
     {
         if (!grounded) lastFallSpeed = Mathf.Max(0f, -rb.linearVelocity.y);
-        Collider2D groundCol = groundCheck != null
-            ? Physics2D.OverlapBox(groundCheck.position, groundCheckSize, 0f, groundLayer) : null;
+        // nur echte Böden zählen, keine Trigger (z. B. Höhlen-/Sound-Bereiche auf dem Ground-Layer),
+        // sonst "steht" die Ente in der Luft und kann endlos weiterspringen
+        Collider2D groundCol = null;
+        if (groundCheck != null)
+        {
+            var filter = new ContactFilter2D { useLayerMask = true, layerMask = groundLayer, useTriggers = false };
+            int n = Physics2D.OverlapBox(groundCheck.position, groundCheckSize, 0f, filter, groundHits);
+            for (int i = 0; i < n; i++)
+                if (groundHits[i] && !groundHits[i].transform.IsChildOf(transform)) { groundCol = groundHits[i]; break; }
+        }
 
         // bewegt sich der Untergrund selbst (z. B. Seerose), seine Bewegung herausrechnen
         float groundVy = groundCol && groundCol.attachedRigidbody ? groundCol.attachedRigidbody.linearVelocity.y : 0f;
-        bool standing = groundCol != null && rb.linearVelocity.y - groundVy <= 0.15f;
+        // Seerosen bewegen sich per MovePosition (ohne Geschwindigkeit): ihre echte Bewegung abfragen
+        var pad = groundCol ? groundCol.GetComponentInParent<LilyPad>() : null;
+        if (pad) groundVy = pad.VerticalSpeed;
+        bool standing = groundCol != null && rb.linearVelocity.y - groundVy <= (pad ? 0.6f : 0.15f);
 
-        if (standing && !wasGrounded) OnLand();
+        // Landung auf einem Sprungblatt: gleich hochschleudern, ohne erst zu landen (sonst kurz Lande-Animation)
+        if (standing && !wasGrounded && groundCol)
+        {
+            var leaf = groundCol.GetComponentInParent<BounceLeaf>();
+            if (leaf && leaf.TryBounce(this, lastFallSpeed))
+            {
+                leafAirLook = true; // vom Sprungblatt: in der Luft hoch/runter schauen erlaubt
+                grounded = false;
+                wasGrounded = false;
+                return;
+            }
+        }
+        if (standing && !wasGrounded)
+        {
+            OnLand();
+            // beim Aufsetzen doch noch einen Gegner getroffen und abgeprallt? Dann ist sie wieder in der Luft
+            if (rb.linearVelocity.y > 1f) { grounded = false; wasGrounded = false; return; }
+        }
         if (!standing && wasGrounded && rb.linearVelocity.y <= 0.1f) { airAnimProgress = 1f; straightJump = false; }
         if (standing)
         {
+            lastStandTime = Time.time;
+            if (rb.linearVelocity.y <= 1f) pogoCamActive = false;
+            // nur echte Landung beendet die Kette – nicht, wenn die Ente in diesem Moment gerade von einem Gegner abprallt
+            if (rb.linearVelocity.y <= 1f) chainCount = 0;
+            pogoFloat = false;
             coyoteTimer = coyoteTime;
             airJumpsLeft = extraJumps;
             usedDoubleJump = false;
             canDownDash = true;
             airDashesLeft = airDashes;
+            upDashUsed = false;
         }
         grounded = standing;
         wasGrounded = grounded;
@@ -595,11 +917,15 @@ public class DuckController : MonoBehaviour
     void TickTimers()
     {
         float dt = Time.deltaTime;
-        jumpBufferTimer -= dt;
+        if (!Dashing) jumpBufferTimer -= dt; // Sprungdruck im Dash nicht verfallen lassen
         coyoteTimer -= dt;
         cooldownTimer -= dt;
         doubleJumpAnimTimer -= dt;
         stompRecoverTimer -= dt;
+        pogoGrace -= dt;
+        postDashGrace -= dt;
+        pushBackTimer -= dt;
+        rageBlockTimer -= dt;
         dashCooldownTimer -= dt;
         hurtTimer -= dt;
         recoilTimer -= dt;
@@ -628,12 +954,40 @@ public class DuckController : MonoBehaviour
         float target = stompRecoverTimer > 0f ? 0f : moveInput * moveSpeed;
 
         var hit = CurrentHit;
+        if (pushBackTimer > 0f)
+        {
+            // von außen zurückgestoßen (z. B. Schnabel prallt am Panzer ab): weich ausrutschen
+            float k = pushBackTimer / Mathf.Max(0.01f, pushBackDuration);
+            k *= k; // weich ausrollen statt abrupt stoppen
+            rb.linearVelocity = new Vector2(pushBackSpeed * k, rb.linearVelocity.y);
+            return;
+        }
         if (recoilTimer > 0f)
             target = -facing * hitRecoil;                                   // nach einem Treffer etwas zurück
-        else if (hit != null && Attacking && attackTimer >= hit.lungeStart && attackTimer < hit.activeEnd)
-            target = (!lungeBlocked && lungeEnabled) ? facing * hit.lungeSpeed : 0f; // Satz nach vorne
+        else if (hit != null && Attacking && attackTimer >= hit.lungeStart && attackTimer < hit.activeEnd + LungeExtra)
+        {
+            float lungeSpeed = hit.lungeSpeed * (IsFinisher ? finisherLungeScale : 1f);
+            target = (!lungeBlocked && lungeEnabled) ? facing * lungeSpeed : 0f;     // Satz nach vorne
+            if (target != 0f) target *= CarryEnemies(lungeSpeed);                  // Gegner mitschieben, Abstand halten
+            // am Boden gleiten, nicht hochhüpfen (z. B. wenn sie den Gegner streift)
+            if (grounded && rb.linearVelocity.y > 0f) rb.linearVelocity = new Vector2(rb.linearVelocity.x, 0f);
+            if (target != 0f) target *= FrontGapFactor();                          // nie in einen Gegner reinrennen
+            if (lungeBlocked) target = 0f;                                          // Gegner steckt an einer Wand fest
+            postDashGrace = Mathf.Max(postDashGrace, 0.1f);                         // während des Satzes keine Berührungs-Schäden
+        }
         else if (Attacking && grounded)
+        {
             target *= 0.3f;                                                 // beim Schlagen langsamer
+            if (target * facing > 0f) target *= FrontGapFactor();          // und nicht in den Gegner reinlaufen
+        }
+
+        if (!Attacking) frontGapSmooth = 1f;                                // neuer Angriff startet frei
+
+        // Satz vorbei: mitgenommene Gegner sanft loslassen (kurz weitergleiten statt wegfliegen)
+        bool lunging = hit != null && Attacking && attackTimer < hit.activeEnd + LungeExtra;
+        if (!lunging && carried.Count > 0) ReleaseCarried();
+        if (wasLunging && !lunging) postDashGrace = Mathf.Max(postDashGrace, carryDamageGrace); // nach dem Satz kurz sicher
+        wasLunging = lunging;
 
         float accel = Mathf.Abs(target) > 0.01f ? acceleration : deceleration;
         if (!grounded) accel *= airControl;
@@ -647,7 +1001,15 @@ public class DuckController : MonoBehaviour
     {
         float vy = rb.linearVelocity.y;
         if (vy <= 0f) bounceLaunch = false;
-        if (vy < 0f) rb.gravityScale = baseGravity * fallGravityMultiplier;
+        if (pogoFloat && vy < -pogoApexSpeed) pogoFloat = false; // Schweben vorbei, normal fallen
+
+        if (pogoFloat && Mathf.Abs(vy) < pogoApexSpeed)
+        {
+            pogoFloatTime += Time.fixedDeltaTime;
+            if (pogoFloatTime > pogoFloatMaxTime) pogoFloat = false; // nicht ewig schweben
+        }
+        if (pogoFloat && Mathf.Abs(vy) < pogoApexSpeed) rb.gravityScale = baseGravity * pogoApexGravity;
+        else if (vy < 0f) rb.gravityScale = baseGravity * fallGravityMultiplier;
         else if (vy > 0f && !jumpHeld && !bounceLaunch) rb.gravityScale = baseGravity * lowJumpMultiplier;
         else rb.gravityScale = baseGravity;
 
@@ -677,17 +1039,8 @@ public class DuckController : MonoBehaviour
 
         if (stompRecoverTimer > 0f || jumpBufferTimer <= 0f) return;
 
-        // Aus dem Dash heraus springen: sofort, ohne Ausholen
-        if (Dashing)
-        {
-            if (coyoteTimer <= 0f) return;
-            EndDash();
-            jumpBufferTimer = 0f;
-            coyoteTimer = 0f;
-            straightJump = false;
-            DoJump(jumpForce);
-            return;
-        }
+        // Während des Dashs wird nicht gesprungen: der Druck bleibt gemerkt und kommt direkt danach
+        if (Dashing) return;
 
         // Normaler Sprung vom Boden (oder kurz nach einer Kante)
         if (coyoteTimer > 0f)
@@ -707,17 +1060,9 @@ public class DuckController : MonoBehaviour
 
         if (grounded) return;
 
-        // In der Luft: unten + Springen = Sturzflug
-        bool downDashAllowed = canDownDash && (!downDashOnlyAfterDoubleJump || usedDoubleJump);
-        if (downHeld && downDashAllowed)
-        {
-            jumpBufferTimer = 0f;
-            StartDownDash();
-            return;
-        }
-
         // In der Luft: Springen = Doppelsprung
-        if (!downHeld && airJumpsLeft > 0)
+        // (S + Leertaste auf der Tastatur ist der Sturzflug, kein Doppelsprung)
+        if (!jumpWithDown && airJumpsLeft > 0)
         {
             jumpBufferTimer = 0f;
             airJumpsLeft--;
@@ -727,6 +1072,7 @@ public class DuckController : MonoBehaviour
             if (doubleJumpSound != null && doubleJumpSound.HasClip) SoundFX.Play(doubleJumpSound);
             else SoundFX.Play(jumpSound, 1.2f);
             doubleJumpAnimTimer = 0.3f;
+            lastDoubleJumpTime = Time.time;
             currentAnim = null;
             if (doubleJumpFlip) flipTimer = 0f;
             if (doubleJumpEffect)
@@ -739,6 +1085,9 @@ public class DuckController : MonoBehaviour
     void DoJump(float force, bool playSound = true)
     {
         if (playSound) SoundFX.Play(jumpSound);
+        pogoFloat = false;
+        pogoCamActive = false;
+        bounceLaunch = false; // neuer Sprung: wieder normale Sprunghöhe je nach Tastendruck
         CancelAttack();
         windingUp = false;
         grounded = false;
@@ -748,9 +1097,22 @@ public class DuckController : MonoBehaviour
         if (jumpDust) jumpDust.Play();
     }
 
-    // Von außen (z. B. Sprungblatt): Ente hochschleudern, in der Luft ist danach alles wieder frei
+    // Steht/landet die Ente gerade auf einem Sprungblatt? (etwas großzügiger als der normale Bodencheck)
+    bool TouchingBounceLeaf()
+    {
+        if (groundCheck == null) return false;
+        var filter = new ContactFilter2D { useLayerMask = true, layerMask = groundLayer, useTriggers = false };
+        int n = Physics2D.OverlapBox(groundCheck.position, groundCheckSize + new Vector2(0.2f, 0.4f), 0f, filter, groundHits);
+        for (int i = 0; i < n; i++)
+            if (groundHits[i] && groundHits[i].GetComponentInParent<BounceLeaf>()) return true;
+        return false;
+    }
+
+    // Von außen (z. B. Sprungblatt, Panzer): Ente hochschleudern, in der Luft ist danach alles wieder frei
     public void Bounce(float force)
     {
+        if (Dashing) return; // der Dash wird durch nichts unterbrochen
+        leafAirLook = TouchingBounceLeaf(); // vom Sprungblatt geschleudert? Dann darf sie in der Luft schauen
         CancelAttack();
         windingUp = false;
         downDashing = false;
@@ -767,6 +1129,7 @@ public class DuckController : MonoBehaviour
         usedDoubleJump = false;
         canDownDash = true;
         airDashesLeft = airDashes;
+        upDashUsed = false;
         straightJump = Mathf.Abs(moveInput) < 0.1f;
         airAnimProgress = 0f;
         squash = new Vector2(0.7f, 1.35f);
@@ -787,12 +1150,16 @@ public class DuckController : MonoBehaviour
             squash = Vector2.Lerp(squash, new Vector2(1.3f, 0.8f), Time.deltaTime * 20f);
 
             Vector2 wish = DashInputDirection(!grounded || groundDashUpwards);
+            // ein zur Seite umgelenkter Dash darf auch beim Lenken nicht nach oben
+            if (!dashMayGoUp && wish.y > 0f) wish = new Vector2(wish.x, 0f).normalized;
+            if (dashInWater && wish.y < 0f) wish = new Vector2(wish.x, 0f).normalized;
             if (dashSteerSpeed > 0f && wish != Vector2.zero)
             {
                 dashVector = Vector3.RotateTowards(dashVector, wish, dashSteerSpeed * Mathf.Deg2Rad * Time.deltaTime, 0f);
                 dashVector.Normalize();
                 if (Mathf.Abs(dashVector.x) > 0.1f) facing = dashVector.x > 0f ? 1 : -1;
             }
+            CheckRamHits();
             if (dashTimer >= dashDuration) EndDash();
             return;
         }
@@ -809,10 +1176,27 @@ public class DuckController : MonoBehaviour
         if ((inAir && airDashAnyDirection) || (!inAir && groundDashUpwards))
             dir = DashInputDirection(true);
         if (!inAir && dir.y < 0f) dir = Vector2.zero; // am Boden nicht nach unten
+        // im Wasser nicht nach unten (sonst schießt sie unten aus dem Wasser raus)
+        dashInWater = currentWater != null && transform.position.y < currentWater.SurfaceY + 0.1f;
+        if (dashInWater && dir.y < 0f) dir = new Vector2(dir.x, 0f).normalized;
+        // nur ein Dash nach oben pro Sprung: weitere werden waagerecht
+        if (inAir && oneUpDashPerJump && dir.y > 0.01f)
+        {
+            if (upDashUsed) dir = new Vector2(dir.x, 0f).normalized;
+            else upDashUsed = true;
+        }
         dashVector = dir != Vector2.zero ? dir : new Vector2(facing, 0f);
+        dashMayGoUp = !(inAir && oneUpDashPerJump) || dir.y > 0.01f;
 
         dashTimer = 0f;
         ghostTimer = 0f;
+        pogoFloat = false;    // Schweben vom Abprall gilt nicht mehr für den Dash danach (sonst ewig in der Luft)
+        pogoCamActive = false;
+        bounceLaunch = false;
+        rammedThisDash.Clear();
+        rammedEnemies.Clear();
+        jumpBufferTimer = 0f; // alter Sprungdruck von vor dem Dash soll ihn nicht sofort abbrechen
+        ramCount = 0;
         windingUp = false;
         flipTimer = -1f;
         CancelAttack();
@@ -829,8 +1213,10 @@ public class DuckController : MonoBehaviour
     void EndDash()
     {
         dashTimer = -1f;
-        dashCooldownTimer = dashCooldown;
-        rb.linearVelocity = new Vector2(dashVector.x * moveSpeed, dashVector.y * dashSpeed * 0.35f);
+        dashCooldownTimer = raging && rageNoDashCooldown ? 0f : dashCooldown;
+        postDashGrace = postDashGraceTime;
+        float carry = dashVector.y > 0.3f ? upDashCarry * upDashPower : 0.35f;
+        rb.linearVelocity = new Vector2(dashVector.x * moveSpeed, dashVector.y * dashSpeed * carry);
     }
 
     // Gedrückte Richtung als Vektor (8 Richtungen). allowVertical = false: nur links/rechts
@@ -840,6 +1226,48 @@ public class DuckController : MonoBehaviour
         float y = allowVertical ? verticalInput : 0f;
         Vector2 d = new Vector2(x, y);
         return d == Vector2.zero ? Vector2.zero : d.normalized;
+    }
+
+    // Stier-Dash: Gegner im Weg wegstoßen und betäuben (jeden nur einmal pro Dash)
+    void CheckRamHits()
+    {
+        if (!ramEnabled || bodyCollider == null) return;
+        Bounds b = bodyCollider.bounds;
+        Vector2 center = (Vector2)b.center + dashVector * (ramReach * 0.5f);
+        Vector2 size = (Vector2)b.size + new Vector2(ramReach + 0.2f, 0.1f);
+        float side = Mathf.Abs(dashVector.x) > 0.2f ? Mathf.Sign(dashVector.x) : facing;
+
+        foreach (var col in Physics2D.OverlapBoxAll(center, size, 0f, enemyLayer))
+        {
+            if (col.isTrigger || !rammedThisDash.Add(col)) continue;
+            var rammable = col.GetComponentInParent<IRammable>();
+            var target = col.GetComponentInParent<IHittable>();
+            if (rammable == null && target == null) continue;
+            if (!rammedEnemies.Add((Object)(rammable as Component) ?? (Component)target)) continue; // derselbe Gegner, anderer Collider
+
+            // Combo: in der Luft zählt es zur Sturzflug-Kette, am Boden zählen die Treffer dieses Dashs
+            ramCount++;
+            if (!grounded) chainCount++;
+            int level = grounded ? ramCount : chainCount;
+            int bonus = Mathf.Max(0, level - 1);
+            int damage = ramDamage; // Rammen: kein Ketten-Bonus-Schaden (Standard 0 = gar kein Schaden)
+
+            // wie ein Stier: über die Ente hinweg nach HINTEN werfen
+            Vector2 throwVel = new Vector2(-side * ramBackSpeed, ramUpSpeed);
+            if (rammable != null) rammable.Ram(throwVel, 1f, RageDamage(damage), ramStunTime);
+            else target.TakeHit(RageDamage(damage), new Vector2(-side, 1f), ramBackSpeed / 5f);
+            // Rammen füllt die Wut-Leiste nicht
+
+            if (ramEffect) Instantiate(ramEffect, col.ClosestPoint(b.center), Quaternion.identity);
+
+            SoundFX.Play(ramSound, 1f + bonus * chainPitchStep);
+            if (ramHitStop > 0f) HitStop(ramHitStop + bonus * chainHitStopBonus);
+            CameraFollow.Shake(ramShake.x + bonus * chainShakeBonus, ramShake.y);
+            ShowChainPopup(level);
+
+            squash = new Vector2(0.8f, 1.2f);
+            if (ramRefillsJump && !grounded) airJumpsLeft = Mathf.Max(airJumpsLeft, extraJumps);
+        }
     }
 
     // Ein verblassendes Nachbild der Ente erzeugen
@@ -853,6 +1281,7 @@ public class DuckController : MonoBehaviour
         sr.sprite = visualRenderer.sprite;
         sr.sortingLayerID = visualRenderer.sortingLayerID;
         sr.sortingOrder = visualRenderer.sortingOrder - 1;
+        sr.sharedMaterial = visualRenderer.sharedMaterial; // gleicher Shader (Pixel-Look)
         sr.color = ghostColor;
         go.AddComponent<DashGhost>().lifetime = ghostLifetime;
     }
@@ -861,16 +1290,113 @@ public class DuckController : MonoBehaviour
     // Sturzflug
     // =====================================================================
 
+    // Darf gerade ein Sturzflug starten? (in der Luft, nicht schon im Sturz, Doppelsprung-Bedingung)
+    bool CanStartDownDash()
+    {
+        if (swimming) return !diving && Time.time - lastWaterDiveTime >= WaterDiveCooldown; // im Wasser: nur kurz eintauchen
+        if (InWaterNow()) return false; // steckt noch halb im Wasser (gerade rein/raus): kein Sturzflug
+        return !grounded && !swimming && !downDashing && canDownDash
+               && (!downDashOnlyAfterDoubleJump || usedDoubleJump);
+    }
+
+    // In der Luft S + Leertaste (Tastatur) bzw. unten + X (Controller): Sturzflug
+    void HandleDownDashInput()
+    {
+        // Toleranz: Leertaste kam kurz VOR S (egal ob dabei ein Doppelsprung kam) -> trotzdem Sturzflug
+        bool lateDown = downJustPressed && Time.time - lastAirSpaceTime <= downDashLateWindow;
+        if (!downDashPressed && !lateDown) return;
+        if (swimming && !downDashPressed) return; // im Wasser nur direkt S + Leertaste (sonst springt sie raus)
+        if (Dashing || windingUp || hurtTimer > 0f || stompRecoverTimer > 0f || !CanStartDownDash()) return;
+        if (lateDown && !downDashPressed)
+        {
+            // hat die Leertaste dabei einen Doppelsprung ausgelöst, gibt es ihn zurück
+            if (Time.time - lastDoubleJumpTime <= downDashLateWindow) airJumpsLeft++;
+            lastDoubleJumpTime = -10f;
+            lastAirSpaceTime = -10f;
+        }
+        attackPressed = false;  // kein normaler Schlag ...
+        jumpBufferTimer = 0f;   // ... und kein Sprung in diesem Frame
+        jumpWithDown = false;
+        if (swimming) { StartWaterDive(); return; }
+        StartDownDash();
+    }
+
+    // Zielhilfe: nächster Gegner unter der Ente (bis Assist Range seitlich daneben), sonst null
+    Collider2D FindDownDashTarget()
+    {
+        float range = pogoCamActive ? Mathf.Max(downDashAssistRange, chainAssistRange) : downDashAssistRange;
+        if (range <= 0f) return null;
+        Vector2 feet = groundCheck ? (Vector2)groundCheck.position : (Vector2)transform.position;
+        const float depth = 12f;
+        Vector2 center = feet + new Vector2(0f, -depth * 0.5f);
+        Collider2D best = null;
+        float bestDx = float.MaxValue;
+        foreach (var col in Physics2D.OverlapBoxAll(center, new Vector2(range * 2f, depth), 0f, enemyLayer))
+        {
+            if (col.isTrigger || col.GetComponentInParent<IHittable>() == null) continue;
+            if (col.bounds.max.y > feet.y + 0.1f) continue; // nur Gegner darunter
+            float side = col.bounds.center.x - feet.x;
+            float dx = Mathf.Abs(side);
+            // Gegner in Laufrichtung (gedrückte Richtung) bevorzugen – so springt man flüssig zum NÄCHSTEN Gegner
+            if (Mathf.Abs(moveInput) > 0.3f && Mathf.Sign(side) == Mathf.Sign(moveInput)) dx -= range * 0.5f;
+            if (dx < bestDx) { bestDx = dx; best = col; }
+        }
+        return best;
+    }
+
+    // Seitliches Tempo beim Abprall: gehaltene Richtung sofort weiterfliegen (flüssige Ketten)
+    float PogoVX() => pogoKeepMomentum ? moveInput * moveSpeed : 0f;
+
+    // Seitliche Geschwindigkeit der Zielhilfe: sanft unter den Gegner ziehen
+    float DownDashAssistX()
+    {
+        if (downDashTarget == null || !downDashTarget.enabled) return 0f;
+        float dx = downDashTarget.bounds.center.x - rb.position.x;
+        if (Mathf.Abs(dx) < 0.05f) return 0f;
+        float max = chainDive ? Mathf.Max(downDashAssistSpeed, chainAssistSpeed) : downDashAssistSpeed;
+        return Mathf.Clamp(dx / Time.fixedDeltaTime, -max, max);
+    }
+
     // Sturzflug beginnen (kurz in der Luft stehen, dann runterschießen)
+    // Sturzflug im Wasser: nur ein kleines Stück eintauchen, dann wieder hochtreiben
+    void StartWaterDive()
+    {
+        lastWaterDiveTime = Time.time;
+        diving = true;
+        shallowDive = true;
+        CancelAttack();
+        rb.linearVelocity = new Vector2(rb.linearVelocity.x * 0.5f, -waterDiveSpeed);
+        squash = new Vector2(0.75f, 1.3f);
+        currentAnim = null;
+    }
+
+    // Ist die Ente gerade im Wasser (schwimmt, taucht oder steckt noch drin)?
+    bool InWaterNow()
+    {
+        if (swimming || diving) return true;
+        return currentWater != null && transform.position.y < currentWater.SurfaceY + 0.2f;
+    }
+
+    // Vibration mit der Gesamtstärke aus dem Inspector
+    void Vibrate(Vector3 r) => Rumble.Play(r.x * rumbleStrength, r.y * rumbleStrength, r.z);
+
+    // Sturzflug starten: Ton, Vibration, senkrecht nach unten schießen
     void StartDownDash()
     {
         SoundFX.Play(downDashSound);
+        Vibrate(rumbleDownDashStart);
+        pogoFloat = false;
         flipTimer = -1f;
         downDashing = true;
         canDownDash = false;
-        downDashWindupTimer = downDashWindup;
+        bool chaining = pogoCamActive; // gerade von einem Gegner abgeprallt und noch in der Luft
+        downDashWindupTimer = chaining && chainInstantDive ? 0f : downDashWindup;
+        chainDive = chaining;
         downDashAnimTimer = 0f;
         hitThisDash.Clear();
+        stompedEnemies.Clear();
+        diveSweepValid = false;
+        downDashTarget = FindDownDashTarget();
         CancelAttack();
         squash = new Vector2(1.3f, 0.8f);
         currentAnim = null;
@@ -881,29 +1407,70 @@ public class DuckController : MonoBehaviour
     {
         if (downDashWindupTimer > 0f)
         {
+            diveSweepValid = false;
             downDashWindupTimer -= Time.deltaTime;
             if (downDashWindupTimer <= 0f) squash = new Vector2(0.65f, 1.45f); // los geht's
             return;
         }
 
         squash = Vector2.Lerp(squash, new Vector2(0.75f, 1.3f), Time.deltaTime * 20f);
+        DownDashHitCheck();
+    }
 
+    // Sturzflug-Treffer prüfen (ganze Strecke seit dem letzten Mal). true = Gegner getroffen und abgeprallt
+    bool DownDashHitCheck()
+    {
         Vector2 feet = groundCheck ? (Vector2)groundCheck.position : (Vector2)transform.position;
         Vector2 point = feet + new Vector2(0f, -downDashHitSize.y * 0.5f);
         bool hitSomething = false;
         float landY = float.MinValue;
-        foreach (var col in Physics2D.OverlapBoxAll(point, downDashHitSize, 0f, enemyLayer))
+
+        // Die ganze Strecke seit dem letzten Bild prüfen, nicht nur die jetzige Stelle:
+        // sonst rutscht die Ente bei hohem Tempo durch dünne Gegner (z. B. Libelle) einfach durch
+        // im ersten Bild auch die untere Körperhälfte mit prüfen: beim schnellen Wiederholen steckt die Ente
+        // oft noch halb in dem Gegner, von dem sie gerade abgeprallt ist
+        float bodyHalf = bodyCollider ? bodyCollider.bounds.extents.y : 0.3f;
+        float top = diveSweepValid ? Mathf.Max(diveSweepLastY, feet.y) + 0.05f : feet.y + bodyHalf;
+        float bottom = feet.y - downDashHitSize.y;
+        Vector2 sweepCenter = new Vector2(point.x, (top + bottom) * 0.5f);
+        float bodyWidth = bodyCollider ? bodyCollider.bounds.size.x : downDashHitSize.x;
+        Vector2 sweepSize = new Vector2(Mathf.Max(downDashHitSize.x, bodyWidth) + downDashEdgeTolerance, top - bottom); // knapp am Rand zählt auch
+        diveSweepLastY = feet.y;
+        diveSweepValid = true;
+
+        foreach (var col in Physics2D.OverlapBoxAll(sweepCenter, sweepSize, 0f, enemyLayer))
         {
+            if (col.isTrigger) continue; // Trigger (z. B. Sicht-/Angriffsbereiche) sind kein Körper: sonst Abprall mitten in der Luft
             if (!hitThisDash.Add(col)) continue;
             var target = col.GetComponentInParent<IHittable>();
             if (target == null) continue;
+            if (!stompedEnemies.Add((Component)target)) continue; // derselbe Gegner, anderer Collider
             hitSomething = true;
             landY = Mathf.Max(landY, col.bounds.max.y);
-            bool killed = target.TakeHit(downDashDamage, Vector2.down, 1.5f);
+
+            // Panzer (z. B. Krebs): nur abfedern, keine Kette, keine Wut, kein Combo-Popup
+            var shield = col.GetComponentInParent<IShielded>();
+            if (shield != null && shield.IsShielded(Vector2.down))
+            {
+                target.TakeHit(0, Vector2.down, 1.5f); // spielt dort das "Klong"
+                CameraFollow.Shake(downDashHitShake.x * 0.5f, downDashHitShake.y);
+                if (hitFeel) hitFeel.PlayShellLanding(new Vector2(point.x, col.bounds.max.y), 1.4f); // Funken auf dem Panzer
+                continue;
+            }
+
+            // Kette: Schaden bleibt immer gleich (berechenbar), nur Wackeln/Ton/Einfrieren werden stärker
+            chainCount++;
+            int bonus = chainCount - 1;
+            int damage = downDashDamage;
+            bool killed = target.TakeHit(RageDamage(damage), Vector2.down, 1.5f);
+            AddRage(rageOnDownDash, chainCount);
             if (!killed) col.GetComponentInParent<IStunnable>()?.Stun(downDashStunTime);
             if (hitEffect) Instantiate(hitEffect, col.ClosestPoint(point), Quaternion.identity);
-            GameFeel.HitStop(killed ? 0.13f : 0.08f);
-            CameraFollow.Shake(downDashHitShake.x, downDashHitShake.y);
+            HitStop((killed ? 0.13f : 0.08f) + bonus * chainHitStopBonus);
+            Vibrate(rumbleDownDashImpact);
+            CameraFollow.Shake(downDashHitShake.x + bonus * chainShakeBonus, downDashHitShake.y);
+            SoundFX.Play(chainHitSound, 1f + bonus * chainPitchStep);
+            ShowChainPopup(chainCount);
         }
 
         if (hitSomething)
@@ -917,15 +1484,84 @@ public class DuckController : MonoBehaviour
             squash = new Vector2(1.4f, 0.65f);
 
             downDashing = false;
-            rb.linearVelocity = new Vector2(0f, pogoBounce);
+            rb.linearVelocity = new Vector2(PogoVX(), pogoBounce);
+            bounceLaunch = true;  // volle Höhe, auch wenn die Sprungtaste nicht gehalten wird
+            pogoFloat = true;     // am höchsten Punkt kurz schweben
+            pogoCamActive = true; pogoAnchorY = rb.position.y; // Kamera bleibt eher beim Gegner
+            pogoFloatTime = 0f;
+            pogoGrace = 0.25f;    // kurz nicht vom Gegner abrutschen
             airJumpsLeft = extraJumps; // Belohnung: Doppelsprung wieder frei
             canDownDash = true;
         }
+        return hitSomething;
+    }
+
+    // Rissigen Boden (BreakableWall mit "Break By Down Dash") unter den Füßen aufbrechen
+    bool BreakFloorUnderFeet()
+    {
+        if (!groundCheck) return false;
+        bool broke = false;
+        foreach (var col in Physics2D.OverlapBoxAll(groundCheck.position, groundCheckSize * 1.5f + new Vector2(0f, 0.2f), 0f))
+        {
+            var floor = col.GetComponentInParent<BreakableWall>();
+            if (floor != null && floor.BreakFromDownDash()) broke = true;
+        }
+        return broke;
+    }
+
+    // Unter den Füßen ein Gegner mit Panzer? Dann wie ein Treffer abfedern, ohne Stampf-Sound und ohne Kette
+    bool LandOnShield()
+    {
+        if (!groundCheck) return false;
+        foreach (var col in Physics2D.OverlapBoxAll(groundCheck.position, groundCheckSize * 1.5f + new Vector2(0f, 0.2f), 0f))
+        {
+            if (col.isTrigger || col.transform.IsChildOf(transform)) continue;
+            var shield = col.GetComponentInParent<IShielded>();
+            if (shield == null || !shield.IsShielded(Vector2.down)) continue;
+            col.GetComponentInParent<IHittable>()?.TakeHit(0, Vector2.down, 1.5f); // dort kommt der Panzer-Sound
+            CameraFollow.Shake(downDashHitShake.x * 0.5f, downDashHitShake.y);
+            Vibrate(rumbleDownDashImpact * 0.7f);
+            if (hitFeel) hitFeel.PlayShellLanding(new Vector2(groundCheck.position.x, col.bounds.max.y), 1.4f);
+            downDashing = false;
+            squash = new Vector2(1.4f, 0.65f);
+            rb.linearVelocity = new Vector2(PogoVX(), pogoBounce);
+            bounceLaunch = true;
+            pogoFloat = true;
+            pogoFloatTime = 0f;
+            pogoCamActive = true; pogoAnchorY = rb.position.y;
+            pogoGrace = 0.25f;
+            airJumpsLeft = extraJumps;
+            canDownDash = true;
+            return true;
+        }
+        return false;
+    }
+
+    // Von außen (z. B. Krebs, wenn die Ente normal auf seinen Panzer springt): Funken an dieser Stelle
+    public void ShellSparks(Vector2 point)
+    {
+        if (hitFeel) hitFeel.PlayShellLanding(point, 1f);
+    }
+
+    // Ab dem 2. Combo-Treffer "x2!", "x3!" ... über der Ente anzeigen
+    void ShowChainPopup(int level)
+    {
+        if (chainPopup == null || level < 2) return;
+        var popup = Instantiate(chainPopup, transform.position + Vector3.up * chainPopupHeight, Quaternion.identity);
+        popup.Show("x" + level + "!", level);
     }
 
     // Aufprall des Sturzflugs auf dem Boden: Schockwelle trifft und betäubt Gegner in der Nähe
     void Stomp()
     {
+        // Bei hohem Tempo kann die Ente in einem Physik-Schritt durch einen Gegner bis auf den Boden rutschen:
+        // vor dem Aufprall noch einmal die ganze Strecke prüfen
+        if (DownDashHitCheck()) return;
+        Vibrate(rumbleDownDashImpact); // Aufprall auf dem Boden
+        // Rissiger Boden unter den Füßen? Aufbrechen und einfach weiter runterschießen
+        if (BreakFloorUnderFeet()) return;
+        // Gelandet auf einem Panzer (z. B. Krebs)? Dann kein Stampfen, sondern abfedern (nur dessen Panzer-Sound)
+        if (LandOnShield()) return;
         SoundFX.Play(stompSound);
         downDashing = false;
         stompRecoverTimer = stompRecoverTime;
@@ -940,14 +1576,15 @@ public class DuckController : MonoBehaviour
         bool hitSomething = false;
         foreach (var col in Physics2D.OverlapCircleAll(feet, stompRadius, enemyLayer))
         {
+            if (col.isTrigger) continue;
             var target = col.GetComponentInParent<IHittable>();
             if (target == null) continue;
             hitSomething = true;
             float side = col.transform.position.x >= transform.position.x ? 1f : -1f;
-            bool killed = target.TakeHit(stompDamage, new Vector2(side, 0.6f), 1.3f);
+            bool killed = target.TakeHit(RageDamage(stompDamage), new Vector2(side, 0.6f), 1.3f);
             if (!killed && stompStunTime > 0f) col.GetComponentInParent<IStunnable>()?.Stun(stompStunTime);
         }
-        if (hitSomething) GameFeel.HitStop(0.06f);
+        if (hitSomething) HitStop(0.06f);
     }
 
     // =====================================================================
@@ -969,9 +1606,15 @@ public class DuckController : MonoBehaviour
         var hit = CurrentHit;
         if (!Attacking || hit == null) return;
 
-        attackTimer += Time.deltaTime;
+        attackTimer += Time.deltaTime * (raging ? rageAttackSpeed : 1f);
         if (attackTimer >= hit.activeStart && attackTimer <= hit.activeEnd)
             CheckHits();
+        // nichts getroffen: Luftschlag-Sound (immer der erste)
+        if (!attackSoundPlayed && attackTimer >= hit.activeStart)
+        {
+            bool stillCanHit = attackTimer <= hit.activeEnd && EnemyInDirection(facing, lungeSearchDistance);
+            if (!stillCanHit) PlayAttackSound(0);
+        }
 
         if (attackTimer >= hit.duration)
         {
@@ -1007,13 +1650,22 @@ public class DuckController : MonoBehaviour
         comboIndex = (comboIndex + 1) % combo.Length;
         comboTimer = 0f;
         hitThisAttack.Clear();
+        peckedEnemies.Clear();
+        if (carried.Count > 0) ReleaseCarried();
 
-        if (comboSounds != null && comboSounds.Length > 0)
-            SoundFX.Play(comboSounds[Mathf.Min(comboIndex, comboSounds.Length - 1)]);
+        attackSoundPlayed = false; // Sound kommt beim Treffer (1, 2, 3) oder als Luftschlag (1) am Ende der Trefferzeit
 
         bool finisher = comboIndex == combo.Length - 1;
         squash = finisher ? new Vector2(0.85f, 1.15f) : new Vector2(1.25f, 0.85f);
         currentAnim = null; // Animation neu starten, auch wenn sie schon lief
+    }
+
+    // Schlag-Sound: 0 = erster (auch Luftschlag), 1, 2 ... = Combo-Treffer
+    void PlayAttackSound(int index)
+    {
+        attackSoundPlayed = true;
+        if (comboSounds == null || comboSounds.Length == 0) return;
+        SoundFX.Play(comboSounds[Mathf.Clamp(index, 0, comboSounds.Length - 1)]);
     }
 
     // Laufenden Angriff abbrechen, Combo beginnt von vorn
@@ -1035,17 +1687,168 @@ public class DuckController : MonoBehaviour
             if (!hitThisAttack.Add(col)) continue;
             var target = col.GetComponentInParent<IHittable>();
             if (target == null) continue;
+            if (peckedEnemies.Contains((Component)target)) continue; // derselbe Gegner, anderer Collider
 
-            bool killed = target.TakeHit(hit.damage, new Vector2(facing, 0.4f), hit.knockback);
+            // Panzer: Schnabel prallt ab (der Gegner stößt die Ente zurück), zählt nicht für Wut oder Combo
+            var shield = col.GetComponentInParent<IShielded>();
+            if (shield != null && shield.IsShielded(new Vector2(facing, 0.4f)))
+            {
+                // erst klongen, wenn der Schnabel wirklich am Panzer ist (sonst schlägt man sichtbar ins Leere)
+                if (bodyCollider)
+                {
+                    var gap = bodyCollider.Distance(col);
+                    if (gap.isValid && gap.distance > shellPeckReach) { hitThisAttack.Remove(col); continue; }
+                }
+                peckedEnemies.Add((Component)target);
+                attackSoundPlayed = true; // am Panzer: nur dessen Klong, kein Schlag-Sound
+                target.TakeHit(0, new Vector2(facing, 0.4f), hit.knockback);
+                HitStop(0.03f);
+                if (hitFeel) hitFeel.PlayBlock(col.ClosestPoint(attackPoint.position), new Vector2(facing, 0f));
+                lungeBlocked = true;
+                continue;
+            }
 
-            GameFeel.HitStop(killed ? Mathf.Max(0.13f, hit.hitStop) : hit.hitStop);
+            peckedEnemies.Add((Component)target);
+            if (!attackSoundPlayed) PlayAttackSound(comboIndex); // Treffer: Combo-Sound 1, 2, 3
+            bool finisher = comboIndex == combo.Length - 1;
+            bool carry = carryEnemies && lungeEnabled && !(finisher && finisherKnocksAway);
+            // Bremse vom letzten Schieben entfernen, sonst schluckt sie den Knockback dieses Schlags
+            if (col.attachedRigidbody)
+            {
+                var oldBrake = col.attachedRigidbody.GetComponent<GlideBrake>();
+                if (oldBrake) { oldBrake.enabled = false; Destroy(oldBrake); }
+            }
+            bool killed = target.TakeHit(RageDamage(peckDamage), new Vector2(facing, 0.4f), hit.knockback);
+            AddRage(rageOnPick, comboIndex + 1);
+            ShowChainPopup(comboIndex + 1); // "x2!", "x3!" ab dem 2. Combo-Treffer
+            postDashGrace = Mathf.Max(postDashGrace, safeAfterHit); // nach dem Treffer: Berührung tut kurz nicht weh
+
+            // Kopfnuss: Gegner fliegt sicher nach hinten weg (unabhängig vom Knockback am Gegner)
+            if (finisher && finisherKnocksAway && !killed && col.attachedRigidbody && col.attachedRigidbody.bodyType == RigidbodyType2D.Dynamic)
+                col.attachedRigidbody.linearVelocity = new Vector2(facing * finisherKnockback.x, finisherKnockback.y);
+
+            HitStop(killed ? Mathf.Max(0.13f, hit.hitStop) : hit.hitStop);
             CameraFollow.Shake(killed ? Mathf.Max(0.35f, hit.shake) : hit.shake, killed ? 0.25f : 0.12f + hit.shake * 0.3f);
             squash = new Vector2(1.35f, 0.75f);
             if (hitEffect) Instantiate(hitEffect, col.ClosestPoint(attackPoint.position), Quaternion.identity);
+            if (hitFeel) hitFeel.Play(col.ClosestPoint(attackPoint.position), new Vector2(facing, 0.15f), comboIndex,
+                                      comboIndex == combo.Length - 1, killed, ((Component)target).transform);
 
-            lungeBlocked = true;
-            if (grounded && hitRecoil > 0f) recoilTimer = hitRecoilTime;
+            if (carry && !killed)
+            {
+                var body = col.attachedRigidbody;
+                if (body && body.bodyType != RigidbodyType2D.Static)
+                {
+                    carried[body] = col; // mitnehmen statt abprallen
+                    // nicht hochhüpfen lassen, sondern über den Boden schieben
+                    body.linearVelocity = new Vector2(facing * hit.lungeSpeed * carryStrength, Mathf.Min(body.linearVelocity.y, 0f));
+                }
+            }
+            else if (!carryEnemies)
+            {
+                // altes Verhalten: Treffer stoppt den Satz, Ente prallt etwas zurück
+                lungeBlocked = true;
+                if (grounded && hitRecoil > 0f) recoilTimer = hitRecoilTime;
+            }
+            // sonst (Kopfnuss oder Gegner besiegt): Ente geht mit dem Schlag weiter nach vorne durch
         }
+    }
+
+    // Kurzes Einfrieren bei Treffern (über Hit Stop Scale insgesamt einstellbar)
+    void HitStop(float duration)
+    {
+        duration *= hitStopScale;
+        if (duration > 0.005f) GameFeel.HitStop(duration);
+    }
+
+    // Getroffene Gegner beim Satz nach vorne mitschieben (sie fliegen nicht weg, sondern werden vor dem Schnabel hergetrieben).
+    // Die Ente hält dabei Abstand (Carry Gap). Rückgabe: Tempo-Faktor für die Ente (1 = voll, 0 = stehen bleiben).
+    // Steckt einer an einer Wand fest: Satz sofort stoppen, damit die Ente nicht in ihn reinläuft.
+    float CarryEnemies(float speed)
+    {
+        var wallFilter = new ContactFilter2D { useLayerMask = true, layerMask = groundLayer, useTriggers = false };
+        float duckFactor = 1f;
+        foreach (var pair in carried)
+        {
+            var body = pair.Key;
+            if (!body) continue;
+            if (body.Cast(new Vector2(facing, 0f), wallFilter, carryCastBuffer, 0.08f) > 0)
+            {
+                // Wand vor dem Gegner: stehen bleiben, kurz zurück, Berührung tut kurz nicht weh
+                body.linearVelocity = new Vector2(0f, body.linearVelocity.y);
+                lungeBlocked = true;
+                carried.Clear();
+                postDashGrace = Mathf.Max(postDashGrace, carryDamageGrace);
+                if (grounded && hitRecoil > 0f) recoilTimer = hitRecoilTime;
+                return 0f;
+            }
+
+            // Abstand zwischen Ente und Gegner: zu nah = Gegner schneller wegschieben und Ente bremsen
+            var ag = body.GetComponentInParent<IApproachGap>();
+            float want = ag != null ? Mathf.Min(carryGap, ag.DuckGap) : carryGap;
+            float gap = want;
+            if (bodyCollider && pair.Value)
+            {
+                var d = bodyCollider.Distance(pair.Value);
+                if (d.isValid) gap = d.distance;
+            }
+            // Feder in beide Richtungen: zu nah = Gegner schneller schieben, zu weit weg = Gegner langsamer,
+            // damit er nicht vor der Ente davonrutscht und eine Lücke entsteht
+            float diff = want - gap;
+            float extra = Mathf.Clamp(diff * CarryCatchUp, -speed * 0.6f, CarryCatchUpMax);
+            float vx = facing * Mathf.Max(0f, speed * carryStrength + extra);
+            body.linearVelocity = new Vector2(vx, Mathf.Min(body.linearVelocity.y, 0f));
+            duckFactor = Mathf.Min(duckFactor, Mathf.Clamp01(gap / Mathf.Max(0.01f, want)));
+        }
+        return duckFactor;
+    }
+
+    // Ist vor der Ente ein Gegner näher als Carry Gap? Dann langsamer bis stehen bleiben (1 = frei, 0 = stopp)
+    float FrontGapFactor()
+    {
+        if (!bodyCollider) return 1f;
+        Bounds b = bodyCollider.bounds;
+        float gapWanted = Mathf.Max(approachGap, carryGap);
+        float look = gapWanted + 0.3f;
+        Vector2 center = new Vector2(b.center.x + facing * (b.extents.x + look * 0.5f), b.center.y);
+        float factor = 1f;
+        foreach (var c in Physics2D.OverlapBoxAll(center, new Vector2(look, b.size.y * 0.9f), 0f, enemyLayer))
+        {
+            if (c.isTrigger) continue;
+            if ((c.bounds.center.x - b.center.x) * facing <= 0f) continue; // nur vor der Ente
+            var d = bodyCollider.Distance(c);
+            if (!d.isValid) continue;
+            var sh = c.GetComponentInParent<IShielded>();
+            var ag = c.GetComponentInParent<IApproachGap>();
+            float g = sh != null && sh.IsShielded(new Vector2(facing, 0f)) ? shellGap      // Panzer: ganz nah ran
+                    : ag != null ? ag.DuckGap                                              // Gegner gibt eigenen Abstand vor
+                    : gapWanted;
+            factor = Mathf.Min(factor, Mathf.Clamp01((d.distance - g * 0.6f) / Mathf.Max(0.01f, g * 0.4f)));
+        }
+        // bremsen sofort, wieder Gas geben nur weich – sonst springt die Ente vor und zurück,
+        // wenn der Gegner sich bewegt, umdreht oder zwischen Panzer und ungeschützt wechselt
+        if (factor < frontGapSmooth) frontGapSmooth = factor;
+        else frontGapSmooth = Mathf.MoveTowards(frontGapSmooth, factor, GapRecoverSpeed * Time.fixedDeltaTime);
+        return frontGapSmooth;
+    }
+
+    // Mitgenommene Gegner loslassen: nur noch ein kurzes Stück weitergleiten
+    void ReleaseCarried()
+    {
+        foreach (var body in carried.Keys)
+        {
+            if (!body) continue;
+            // Gegner mit eigenem Abstand (Krebs) bleiben direkt stehen, sonst rutscht er weg und es entsteht eine Lücke
+            if (body.GetComponentInParent<IApproachGap>() != null)
+            {
+                body.linearVelocity = new Vector2(0f, body.linearVelocity.y);
+                continue;
+            }
+            body.linearVelocity = new Vector2(body.linearVelocity.x * carryRelease, body.linearVelocity.y);
+            GlideBrake.Apply(body, 0.25f); // kurz ausgleiten, dann stehen
+        }
+        carried.Clear();
+        postDashGrace = Mathf.Max(postDashGrace, carryDamageGrace); // nicht gleich in den Gegner laufen und Schaden nehmen
     }
 
     // Ist in Richtung dir (1 = rechts, -1 = links) ein Gegner näher als distance?
@@ -1067,17 +1870,68 @@ public class DuckController : MonoBehaviour
     void UpdateEnemyCollision()
     {
         bool passThrough = (Dashing && dashInvincible) || downDashing;
+        // nach dem Dash durchlässig bleiben, bis die Ente keinen Gegner mehr berührt (keine Kröte auf dem Kopf)
+        if (!passThrough && enemyCollisionOff && TouchingEnemy()) passThrough = true;
+        // nie im Krebs stecken bleiben – aber nur, wenn die Kollision gerade aus ist (sonst trennt die Physik selbst
+        // und das zusätzliche Rausschieben kämpft dagegen = Hin-und-her-Zittern)
+        if (!Dashing && !downDashing && enemyCollisionOff) PushOutOfShields();
         if (passThrough == enemyCollisionOff) return;
         enemyCollisionOff = passThrough;
-        for (int layer = 0; layer < 32; layer++)
-            if ((enemyLayer.value & (1 << layer)) != 0)
-                Physics2D.IgnoreLayerCollision(gameObject.layer, layer, passThrough);
+        SetEnemyCollision(passThrough);
+    }
+
+    // Steckt die Ente (z. B. nach einem Dash) in einem Gegner mit Panzer: zur näheren Seite rausschieben
+    void PushOutOfShields()
+    {
+        if (!bodyCollider) return;
+        Bounds bb = bodyCollider.bounds;
+        foreach (var c in Physics2D.OverlapBoxAll(bb.center, bb.size, 0f, enemyLayer))
+        {
+            if (c.isTrigger) continue;
+            var sh = c.GetComponentInParent<IShielded>(); // Krebs: mit Panzer UND auf dem Rücken
+            if (sh == null) continue;
+            var d = bodyCollider.Distance(c);
+            if (!d.isValid || d.distance >= -0.05f) continue; // nur wenn sie wirklich drinsteckt
+            // gerade durchgedasht: in Dash-Richtung weiter raus (durch den Krebs durch), sonst zur näheren Seite
+            float dir = postDashGrace > 0f && Mathf.Abs(dashVector.x) > 0.1f
+                ? Mathf.Sign(dashVector.x)
+                : (transform.position.x >= c.bounds.center.x ? 1f : -1f);
+            rb.linearVelocity = new Vector2(dir * shieldPushOutSpeed, Mathf.Max(rb.linearVelocity.y, 0f));
+            return;
+        }
+    }
+
+    // Berührt oder überlappt die Ente gerade einen Gegner?
+    bool TouchingEnemy()
+    {
+        if (bodyCollider == null) return false;
+        Bounds bb = bodyCollider.bounds; // etwas größer: auch eine Kröte, die nur auf dem Kopf liegt, zählt
+        foreach (var c in Physics2D.OverlapBoxAll(bb.center, bb.size + new Vector3(0.1f, 0.2f, 0f), 0f, enemyLayer))
+            if (!c.isTrigger) return true;
+        return false;
+    }
+
+    // Zusammenstoßen mit Gegnern an/aus – für ALLE Layer, auf denen Collider der Ente liegen
+    void SetEnemyCollision(bool ignore)
+    {
+        var duckLayers = new HashSet<int> { gameObject.layer };
+        foreach (var c in GetComponentsInChildren<Collider2D>(true)) duckLayers.Add(c.gameObject.layer);
+        foreach (int duckLayer in duckLayers)
+        {
+            // Sicherheit: nie einen Boden-Layer umschalten, sonst fallen Gegner durch den Boden
+            if ((groundLayer.value & (1 << duckLayer)) != 0) continue;
+            for (int layer = 0; layer < 32; layer++)
+                if ((enemyLayer.value & (1 << layer)) != 0 && layer != duckLayer)
+                    Physics2D.IgnoreLayerCollision(duckLayer, layer, ignore);
+        }
     }
 
     // Berührt die Ente einen Gegner, der Schaden macht? Dann Treffer auslösen
     void CheckContactDamage()
     {
         if (bodyCollider == null || invincibleTimer > 0f) return;
+        if (postDashGrace > 0f) return; // kurz nach dem Dash: Berührung von Gegnern tut nicht weh
+        if (enemyCollisionOff) return;  // noch "durchlässig" nach dem Dash: Gegner tun nicht weh
         if ((Dashing && dashInvincible) || downDashing) return;
 
         var filter = new ContactFilter2D { useLayerMask = true, layerMask = enemyLayer, useTriggers = true };
@@ -1117,6 +1971,7 @@ public class DuckController : MonoBehaviour
     void SlideOffEnemies()
     {
         if (bodyCollider == null || grounded || stompRecoverTimer > 0f || slideOffEnemySpeed <= 0f) return;
+        if (pogoGrace > 0f || rb.linearVelocity.y > 0.5f) return; // gerade abgeprallt / fliegt nach oben
         var filter = new ContactFilter2D { useLayerMask = true, layerMask = enemyLayer };
         int count = bodyCollider.GetContacts(filter, contactBuffer);
         for (int i = 0; i < count; i++)
@@ -1132,12 +1987,58 @@ public class DuckController : MonoBehaviour
     }
 
     // Treffer einstecken: Herz abziehen, Rückstoß, Blitz, Hit-Stop. Kann auch von anderen Skripten aufgerufen werden (z. B. Zunge)
-    public void TakeDamage(int amount, Vector2 sourcePosition)
+    // Von außen (z. B. Schnabel prallt am Panzer ab): Angriff abbrechen und zurückprallen, ohne Schaden
+    // Sanft ein Stück zurückschieben (z. B. Schnabel prallt am Panzer ab): rutscht weich aus, kein Hüpfer.
+    // distance = wie weit (Einheiten), time = wie lange (Sekunden)
+    public void PushBack(Vector2 sourcePosition, float distance, float time)
+    {
+        if (Dashing || distance <= 0f) return;
+        CancelAttack();
+        windingUp = false;
+        float away = transform.position.x < sourcePosition.x ? -1f : 1f;
+        pushBackDuration = Mathf.Max(0.02f, time);
+        pushBackSpeed = away * 3f * distance / pushBackDuration; // Tempo fällt quadratisch ab -> Weg = Tempo * Zeit / 3
+        pushBackTimer = pushBackDuration;
+        squash = new Vector2(0.9f, 1.08f);
+    }
+
+    // Von etwas weggeschubst werden (z. B. vom Krebs-Panzer runter): seitlich weg und etwas hoch
+    public void Recoil(Vector2 sourcePosition, Vector2 force)
+    {
+        if (Dashing) return;
+        CancelAttack();
+        windingUp = false;
+        float away = transform.position.x < sourcePosition.x ? -1f : 1f;
+        rb.linearVelocity = new Vector2(away * force.x, Mathf.Max(rb.linearVelocity.y, force.y));
+        // kurz zurückrutschen lassen, ohne dass die Laufsteuerung das sofort wieder wegbremst
+        pushBackSpeed = away * force.x;
+        pushBackDuration = pushBackTime;
+        pushBackTimer = pushBackTime;
+        squash = new Vector2(0.8f, 1.15f);
+    }
+
+    // Getroffen werden: Herz abziehen, Rückstoß, Blinken, kurz unverwundbar (oder sterben)
+    public void TakeDamage(int amount, Vector2 sourcePosition, float knockbackScale = 1f)
     {
         if (invincibleTimer > 0f) return;
+        if (raging && rageInvincible)
+        {
+            // Wutanfall: Treffer prallt ab, kurzes Zucken, sonst nichts
+            if (rageBlockTimer <= 0f)
+            {
+                SoundFX.Play(rageBlockSound);
+                squash = new Vector2(1.15f, 0.9f);
+                CameraFollow.Shake(0.08f, 0.08f);
+                rageBlockTimer = 0.3f; // nicht jedes Bild neu (Berührung zählt sonst dauernd)
+            }
+            return;
+        }
+        if (Dashing && dashInvincible) return; // der Dash wird durch nichts unterbrochen
         SoundFX.Play(hurtSound);
 
         if (!immortal) hearts -= amount;
+        if (!raging) rage = Mathf.Max(0f, rage - rageLossOnHurt);
+        chainCount = 0;
         CancelAttack();
         dashTimer = -1f;
         windingUp = false;
@@ -1150,20 +2051,21 @@ public class DuckController : MonoBehaviour
         if (swimming)
         {
             // im Wasser: nur sanft zur Seite, an der Oberfläche bleiben
-            rb.linearVelocity = new Vector2(away * waterHurtKnockback.x, waterHurtKnockback.y);
+            rb.linearVelocity = new Vector2(away * waterHurtKnockback.x, waterHurtKnockback.y) * knockbackScale;
         }
         else
         {
             rb.gravityScale = baseGravity;
-            rb.linearVelocity = new Vector2(away * hurtKnockback.x, hurtKnockback.y);
+            rb.linearVelocity = new Vector2(away * hurtKnockback.x, hurtKnockback.y) * knockbackScale; // manche Gegner stoßen schwächer
         }
 
         hurtTimer = hurtTime;
         invincibleTimer = invincibleTime;
+        Vibrate(rumbleHurt);
         hitFxTimer = 0f;
         squash = new Vector2(0.75f, 1.25f);
         currentAnim = null;
-        GameFeel.HitStop(0.08f);
+        HitStop(0.08f);
         CameraFollow.Shake(0.25f, 0.2f);
 
         if (hearts <= 0) Respawn();
@@ -1172,10 +2074,30 @@ public class DuckController : MonoBehaviour
     // Neuer Startpunkt (z. B. für Checkpoints)
     public void SetSpawnPoint(Vector3 position) => spawnPosition = position;
 
+    // Vom Hecht geschnappt o. Ä.: Herzen abziehen und am letzten Checkpoint weitermachen.
+    // Sind dabei alle Herzen weg, ist es wie ein normaler Tod (volle Herzen, Checkpoint).
+    public void RespawnAtCheckpoint(int heartsLost)
+    {
+        bool died = false;
+        if (!immortal) { hearts -= heartsLost; died = hearts <= 0; }
+        int left = hearts;
+        currentWater = null; // nicht mehr im Wasser
+        swimming = false;
+        Respawn(); // Position = Checkpoint, Herzen voll
+        if (!died && !immortal) hearts = left; // nicht gestorben: die übrigen Herzen behalten
+        chainCount = 0;
+        dashTimer = -1f;
+        downDashing = false;
+        windingUp = false;
+        CancelAttack();
+    }
+
     // Alle Herzen weg: am Startpunkt neu beginnen
     void Respawn()
     {
         respawnBlinkTimer = respawnBlinkTime;
+        if (raging) EndRage();
+        rage = 0f;
         hitFxTimer = -1f;
         hearts = maxHearts;
         transform.position = spawnPosition;
@@ -1185,19 +2107,110 @@ public class DuckController : MonoBehaviour
     }
 
     // =====================================================================
+    // Zorn
+    // =====================================================================
+
+    // Zorn füllen; comboLevel = wievielter Treffer in Folge (gibt Bonus)
+    void AddRage(float amount, int comboLevel)
+    {
+        if (raging || amount <= 0f) return;
+        bool wasReady = rage >= rageMax;
+        rage = Mathf.Min(rageMax, rage + amount * (1f + Mathf.Max(0, comboLevel - 1) * rageComboBonus));
+        rageIdleTimer = 0f;
+        if (!wasReady && rage >= rageMax)
+        {
+            SoundFX.Play(rageReadySound);
+            TutorialHint.Raise("WutVoll");
+        }
+    }
+
+    // Schaden im Wutanfall verstärken
+    int RageDamage(int damage) => raging ? Mathf.RoundToInt(damage * rageDamageMultiplier) : damage;
+
+    // Leiste langsam leeren, Wutanfall auslösen und ablaufen lassen
+    void UpdateRage()
+    {
+        // Test: immer bereit, Taste startet das Losbrechen jedes Mal neu
+        if (testRageAlwaysReady && ragePressed && hurtTimer <= 0f)
+        {
+            if (raging && rageSteam) rageSteam.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear); // Puff neu starten
+            rage = rageMax;
+            StartRage();
+            return;
+        }
+
+        if (raging)
+        {
+            if (!testEndlessRage) rageTimer -= Time.deltaTime;
+            rage = rageMax * Mathf.Clamp01(rageTimer / Mathf.Max(rageDuration, 0.01f));
+            if (rageTimer <= 0f) EndRage();
+            return;
+        }
+
+        if (testRageAlwaysReady) rage = rageMax;
+        rageIdleTimer += Time.deltaTime;
+        if (rageIdleTimer > rageDecayDelay && rage < rageMax)
+            rage = Mathf.Max(0f, rage - rageDecaySpeed * Time.deltaTime);
+
+        if (ragePressed && rage >= rageMax && hurtTimer <= 0f) StartRage();
+    }
+
+    // Wutanfall beginnen: Sound, Wackeln, kurzer Stopp, "WUT!" und Dampf
+    void StartRage()
+    {
+        TutorialHint.Raise("WutBenutzt");
+        raging = true;
+        rageTimer = rageDuration;
+        Vibrate(rumbleRage);
+        SoundFX.Play(rageStartSound);
+        rageBurstTimer = rageBurstTime;
+        HitStop(0.12f);
+        CameraFollow.Shake(0.4f, 0.3f);
+        squash = new Vector2(1.35f, 0.7f);
+        if (rageSteam) rageSteam.Play();
+        if (chainPopup)
+        {
+            var popup = Instantiate(chainPopup, transform.position + Vector3.up * chainPopupHeight, Quaternion.identity);
+            popup.Show("WUT!", 99); // volle Stufe: größte, wackligste, rote Anzeige
+        }
+    }
+
+    // Rechtsklick auf die Komponente im Play Mode: sofort den Wutanfall starten
+    [ContextMenu("Test: Wut sofort auslösen")]
+    void TestStartRage()
+    {
+        if (!Application.isPlaying) { Debug.Log("Geht nur im Play Mode"); return; }
+        if (raging) EndRage();
+        rage = rageMax;
+        StartRage();
+    }
+
+    // Wutanfall vorbei
+    void EndRage()
+    {
+        raging = false;
+        rage = 0f;
+        rageIdleTimer = 0f;
+        SoundFX.Play(rageEndSound);
+        if (rageSteam) rageSteam.Stop();
+    }
+
+    // =====================================================================
     // Hoch/Runter schauen
     // =====================================================================
 
     // W/S im Stehen (oder S in der Luft) halten: Ente schaut, die Kamera fährt mit
     void HandleLook()
     {
-        bool canLook = grounded && Mathf.Abs(moveInput) < 0.1f && !Attacking && !Dashing && !downDashing
-                       && !windingUp && hurtTimer <= 0f && stompRecoverTimer <= 0f;
+        bool canLook = (grounded && Mathf.Abs(moveInput) < 0.1f || swimming) && !Attacking && !Dashing && !downDashing
+                       && !windingUp && hurtTimer <= 0f && stompRecoverTimer <= 0f; // im Wasser auch beim Schwimmen
         int wish = canLook ? (verticalInput > 0.5f ? 1 : verticalInput < -0.5f ? -1 : 0) : 0;
 
-        // in der Luft: nur nach unten schauen
-        if (lookDownInAir && !grounded && !Dashing && hurtTimer <= 0f && verticalInput < -0.5f) wish = -1;
-        float delay = grounded ? lookDelay : lookDownAirDelay;
+        // in der Luft schauen NUR nach einem Sprungblatt (sonst nie, auch nicht beim Sturzflug)
+        if ((grounded && rb.linearVelocity.y <= 0.5f) || swimming || Dashing || downDashing || hurtTimer > 0f) leafAirLook = false;
+        if (leafAirLook && !grounded && !swimming)
+            wish = verticalInput > 0.5f ? 1 : verticalInput < -0.5f ? -1 : 0;
+        float delay = grounded || swimming ? lookDelay : lookDownAirDelay;
 
         if (wish == 0)
         {
@@ -1232,22 +2245,51 @@ public class DuckController : MonoBehaviour
         if (currentWater == water) currentWater = null;
     }
 
+    // Sicherheitsnetz: nie unten durchs Wasser fallen (z. B. nach mehreren schnellen Dashs)
+    void KeepInsideWater()
+    {
+        if (Dashing) return;
+        float x = transform.position.x, y = transform.position.y;
+
+        // unten aus dem Wasser-Trigger gerutscht: das Wasser darüber wieder als aktuelles nehmen
+        if (currentWater == null)
+        {
+            foreach (var w in WaterZone.All)
+                if (w.ContainsX(x) && y < w.SurfaceY - 0.2f && y > w.SurfaceY - 10f) { currentWater = w; break; }
+            if (currentWater == null) return;
+        }
+
+        float lowest = currentWater.SurfaceY - floatDepth - downDashDiveDepth - 0.3f;
+        if (y < lowest)
+        {
+            rb.position = new Vector2(rb.position.x, lowest);
+            transform.position = new Vector3(x, lowest, transform.position.z);
+            rb.linearVelocity = new Vector2(rb.linearVelocity.x, Mathf.Max(rb.linearVelocity.y, 0f));
+        }
+    }
+
     // Entscheiden, ob die Ente schwimmt; beim Eintauchen Zustände zurücksetzen; Rausspringen
     void UpdateSwim()
     {
         CheckSplash();
 
+        KeepInsideWater();
+
         bool was = swimming;
         // steht sie auf etwas (z. B. Seerose), schwimmt sie nicht.
         // Neu ins Wasser nur, wenn sie wirklich eintaucht und dabei nicht nach oben fliegt
-        bool canSwim = currentWater != null && swimJumpGrace <= 0f && !grounded;
+        bool canSwim = currentWater != null && swimJumpGrace <= 0f && !grounded && !Dashing; // der Dash läuft übers Wasser zu Ende
         float y = transform.position.y;
+        // Oberfläche an dieser Stelle MIT Welle (sonst "fällt" sie aus dem Wasser, wenn eine Welle sie hochhebt)
+        float surfaceHere = currentWater != null ? currentWater.SurfaceY + currentWater.WaveAt(transform.position.x) * waveBob : 0f;
         swimming = was
-            ? canSwim && y < currentWater.SurfaceY + 0.05f
-            : canSwim && y < currentWater.SurfaceY - 0.1f && rb.linearVelocity.y <= 0.5f;
+            ? canSwim && y < surfaceHere + 0.05f
+            : canSwim && y < surfaceHere - 0.1f && rb.linearVelocity.y <= 0.5f;
 
         if (swimming && !was)
         {
+            bool fromDownDash = downDashing; // merken, bevor es unten zurückgesetzt wird
+            chainCount = 0;
             CancelAttack();
             dashTimer = -1f;
             downDashing = false;
@@ -1257,6 +2299,21 @@ public class DuckController : MonoBehaviour
             lookDir = 0;
             squash = new Vector2(1.3f, 0.75f);
             currentAnim = null;
+
+            // schnell eingetaucht (z. B. Sturzflug): abbremsen und nicht tief abtauchen,
+            // sonst schleudert der Auftrieb die Ente aus dem Wasser
+            Vector2 v = rb.linearVelocity;
+            // nach einem Sturzflug darf sie tiefer abtauchen
+            diving = fromDownDash;
+            float maxSink = fromDownDash ? downDashDiveSpeed : 2f;
+            rb.linearVelocity = new Vector2(v.x * 0.5f, Mathf.Max(v.y, -maxSink));
+            float lowest = surfaceHere - floatDepth - (fromDownDash ? downDashDiveDepth : 0.4f);
+            if (rb.position.y < lowest)
+            {
+                rb.position = new Vector2(rb.position.x, lowest);
+                transform.position = new Vector3(transform.position.x, lowest, transform.position.z);
+            }
+
             // ohne Platsch reingekommen (z. B. sinkende Seerose): sanfter Sound
             if (Time.time - lastSplashTime > 0.4f)
             {
@@ -1271,9 +2328,10 @@ public class DuckController : MonoBehaviour
         usedDoubleJump = false;
         canDownDash = true;
         airDashesLeft = airDashes;
+        upDashUsed = false;
 
         // Rausspringen
-        if (jumpBufferTimer > 0f && hurtTimer <= 0f)
+        if (jumpBufferTimer > 0f && hurtTimer <= 0f && !jumpWithDown) // S + Leertaste = kurz eintauchen, nicht rausspringen
         {
             jumpBufferTimer = 0f;
             swimming = false;
@@ -1306,9 +2364,25 @@ public class DuckController : MonoBehaviour
             vx = Mathf.MoveTowards(vx, move * swimSpeed, (input ? swimAcceleration : hurtTimer > 0f ? waterHurtBrake : swimDeceleration) * dt);
 
         // Auftrieb wie eine Feder zur Schwimmhöhe, mit Dämpfung
-        float target = currentWater.SurfaceY - floatDepth;
+        float target = currentWater.SurfaceY + currentWater.WaveAt(transform.position.x) * waveBob - floatDepth;
         float vy = rb.linearVelocity.y;
         vy += ((target - transform.position.y) * buoyancy - vy * waterDrag) * dt;
+        if (diving && shallowDive)
+        {
+            // flaches Eintauchen: nie tiefer als Water Dive Depth unter die Schwimmhöhe
+            float bottom = target - waterDiveDepth;
+            if (transform.position.y <= bottom && vy < 0f) { vy = 0f; rb.position = new Vector2(rb.position.x, bottom); }
+        }
+        if (diving && vy >= 0f) { diving = false; shallowDive = false; } // tiefster Punkt erreicht: ab jetzt normal auftauchen
+        vy = Mathf.Clamp(vy, diving ? -downDashDiveSpeed : -4f, 4f); // Auftrieb nie zu heftig, egal wie tief sie war
+
+        // nie so weit hochwippen, dass die Beine aus dem Wasser schauen
+        float ceiling = target + floatDepth - minSubmerge; // Oberfläche minus Mindesttiefe
+        if (transform.position.y >= ceiling && vy > 0f)
+        {
+            vy = 0f;
+            rb.position = new Vector2(rb.position.x, ceiling);
+        }
         rb.linearVelocity = new Vector2(vx, vy);
     }
 
@@ -1316,7 +2390,16 @@ public class DuckController : MonoBehaviour
     void UpdateSortingAndTrail()
     {
         if (visualRenderer)
-            visualRenderer.sortingOrder = swimming ? swimOrderInLayer : normalOrderInLayer;
+        {
+            // hinter dem Wasser bleiben, solange die Füße noch im Wasser stecken (auch beim Rausspringen)
+            bool inWater = swimming;
+            if (!inWater && currentWater != null && !grounded)
+            {
+                float surface = currentWater.SurfaceY + currentWater.WaveAt(transform.position.x) * waveBob;
+                inWater = visualRenderer.bounds.min.y < surface - 0.02f;
+            }
+            visualRenderer.sortingOrder = inWater ? swimOrderInLayer : normalOrderInLayer;
+        }
 
         if (!swimTrail) return;
         bool on = swimming && Mathf.Abs(rb.linearVelocity.x) > swimTrailMinSpeed;
@@ -1527,6 +2610,12 @@ public class DuckController : MonoBehaviour
         }
 
         Color c = visualColor;
+        if (raging)
+        {
+            float pulse = 0.55f + 0.45f * Mathf.Sin(Time.time * 10f);
+            c = Color.Lerp(visualColor, visualColor * rageTint, pulse);
+            c.a = visualColor.a;
+        }
         c.a *= alpha;
         visualRenderer.color = c;
 
@@ -1608,7 +2697,10 @@ public class DuckController : MonoBehaviour
             PlayAnim("DoubleJump");
             return;
         }
-        if (!Attacking && !grounded)
+        // Über eine Nahtstelle im Boden "hoppeln" (z. B. zwischen zwei Boden-Teilen) ist kein Sprung:
+        // ganz kurz nicht am Boden + kaum Tempo nach oben/unten = weiter Laufen/Stehen zeigen
+        bool tinyBump = Time.time - lastStandTime < 0.1f && rb.linearVelocity.y < 1.5f && rb.linearVelocity.y > -3f;
+        if (!Attacking && !grounded && !tinyBump)
         {
             PlayAir();
             return;
@@ -1681,6 +2773,17 @@ public class DuckController : MonoBehaviour
             Gizmos.color = Color.yellow;
             Gizmos.DrawWireSphere(groundCheck.position, stompRadius);
         }
+        // Abstand beim Schlagen (cyan): so nah geht die Ente beim Schlagen höchstens an Gegner ran
+        var bc = bodyCollider ? bodyCollider : GetComponent<Collider2D>();
+        if (bc)
+        {
+            Bounds b = bc.bounds;
+            int dir = Application.isPlaying ? facing : 1;
+            Vector3 front = new Vector3(b.center.x + dir * b.extents.x, b.center.y, 0f);
+            Gizmos.color = Color.cyan;
+            Gizmos.DrawLine(front, front + Vector3.right * dir * approachGap);
+            Gizmos.DrawLine(front + new Vector3(dir * approachGap, -0.2f), front + new Vector3(dir * approachGap, 0.2f));
+        }
         if (attackPoint)
         {
             Gizmos.color = Color.red;
@@ -1692,4 +2795,42 @@ public class DuckController : MonoBehaviour
             Gizmos.DrawWireSphere(visual.parent.TransformPoint(visual.localPosition + new Vector3(0f, flipCenterHeight, 0f)), 0.05f);
         }
     }
+}
+
+// GlideBrake: lässt einen Körper kurz ausgleiten und bremst ihn bis zum Stillstand (für geschobene Gegner).
+// Wird per Code angehängt.
+public class GlideBrake : MonoBehaviour
+{
+    Rigidbody2D body;
+    float time, t, startVx;
+
+    // An einen Körper hängen (oder neu starten): in time Sekunden vom jetzigen Tempo auf 0 auslaufen
+    public static void Apply(Rigidbody2D body, float time)
+    {
+        var gb = body.GetComponent<GlideBrake>();
+        if (!gb) gb = body.gameObject.AddComponent<GlideBrake>();
+        gb.body = body;
+        gb.time = Mathf.Max(0.01f, time);
+        gb.t = 0f;
+        gb.startVx = body.linearVelocity.x;
+    }
+
+    // Jeden Physik-Schritt etwas bremsen, am Ende sich selbst entfernen
+    void FixedUpdate()
+    {
+        if (!body) { Destroy(this); return; }
+        t += Time.fixedDeltaTime;
+        float k = Mathf.Clamp01(t / time);
+        float vx = startVx * (1f - k) * (1f - k); // sanft auslaufen
+        // nur bremsen, nicht gegen eine neue Bewegung (z. B. neuer Treffer) arbeiten
+        if (Mathf.Abs(body.linearVelocity.x) > Mathf.Abs(vx) && Mathf.Sign(body.linearVelocity.x) == Mathf.Sign(startVx))
+            body.linearVelocity = new Vector2(vx, body.linearVelocity.y);
+        if (k >= 1f) Destroy(this);
+    }
+}
+
+// IApproachGap: Gegner, die beim Schlagen einen eigenen Abstand zur Ente wollen (z. B. Krebs auf dem Rücken: näher ran als beim Frosch)
+public interface IApproachGap
+{
+    float DuckGap { get; }
 }

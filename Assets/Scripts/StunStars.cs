@@ -1,30 +1,49 @@
 using UnityEngine;
 
-// Sterne, die wie im Cartoon um den Kopf kreisen (für betäubte Gegner).
-// Einfach auf ein leeres Objekt legen, einen Stern-Sprite eintragen und als Prefab speichern.
+// StunStars: Sterne, die wie im Cartoon um den Kopf kreisen (für betäubte Gegner).
+// Vorne sind sie groß und vor dem Gegner, hinten kleiner und dahinter.
+// Aufbau: leeres Objekt, dieses Skript drauf, Stern-Bild eintragen, als Prefab speichern und bei den Gegnern als "Stun Effect" eintragen.
 public class StunStars : MonoBehaviour
 {
+    // =====================================================================
+    // Einstellungen
+    // =====================================================================
+
+    [Tooltip("Bild eines Sterns")]
     public Sprite starSprite;
-    [Tooltip("Anzahl der Sterne.")]
+    [Tooltip("Anzahl der Sterne")]
     public int count = 3;
-    [Tooltip("Größe des Kreises (X = Breite, Y = Höhe). Flach = sieht aus wie ein Ring um den Kopf.")]
+    [Tooltip("Größe des Kreises (X = Breite, Y = Höhe). Flach = sieht aus wie ein Ring um den Kopf")]
     public Vector2 radius = new Vector2(0.35f, 0.1f);
-    [Tooltip("Geschwindigkeit in Grad pro Sekunde.")]
+    [Tooltip("Geschwindigkeit in Grad pro Sekunde")]
     public float speed = 300f;
-    [Tooltip("Größe der Sterne (1 = Originalgröße des Bildes).")]
+    [Tooltip("Größe der Sterne (1 = Originalgröße des Bildes)")]
     public float starScale = 1f;
-    [Tooltip("Wie schnell sich jeder Stern um sich selbst dreht.")]
+    [Tooltip("Wie schnell sich jeder Stern um sich selbst dreht")]
     public float selfSpin = 180f;
+    [Tooltip("Färbung der Sterne")]
     public Color color = Color.white;
-    [Tooltip("Sterne vorne werden vor dem Gegner gezeichnet, hinten dahinter.")]
+    [Tooltip("Order in Layer: Sterne vorne (vor dem Gegner) und hinten (dahinter)")]
     public int frontOrder = 6;
     public int backOrder = 4;
 
+    // =====================================================================
+    // Interne Werte
+    // =====================================================================
+
     SpriteRenderer[] stars;
 
-    // Die Sterne als Kind-Objekte anlegen
-    void Start()
+    // =====================================================================
+    // Unity
+    // =====================================================================
+
+    // Sterne sofort anlegen und gleich richtig hinsetzen (sonst ist im ersten Bild ein Stern riesig zu sehen)
+    void Awake()
     {
+        // ein Sprite direkt auf dem Prefab (z. B. als Vorschau) nicht anzeigen
+        var own = GetComponent<SpriteRenderer>();
+        if (own) own.enabled = false;
+
         stars = new SpriteRenderer[count];
         for (int i = 0; i < count; i++)
         {
@@ -33,14 +52,17 @@ public class StunStars : MonoBehaviour
             var sr = go.AddComponent<SpriteRenderer>();
             sr.sprite = starSprite;
             sr.color = color;
+            go.transform.localScale = Vector3.zero;
             stars[i] = sr;
         }
+        Update();
     }
 
-    // Sterne im flachen Kreis bewegen; vorne groß und vor dem Gegner, hinten kleiner und dahinter
+    // Sterne im flachen Kreis bewegen; vorne groß und davor, hinten kleiner, blasser und dahinter
     void Update()
     {
         if (stars == null) return;
+
         for (int i = 0; i < stars.Length; i++)
         {
             float a = (Time.time * speed + i * 360f / stars.Length) * Mathf.Deg2Rad;

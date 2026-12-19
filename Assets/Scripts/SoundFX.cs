@@ -1,14 +1,13 @@
 using System.Collections;
 using UnityEngine;
 
-// Ein Sound mit Varianten, Lautstärke und zufälliger Tonhöhe.
-// Erscheint im Inspector als aufklappbarer Block.
+// Sfx: ein Sound mit Varianten, Lautstärke und zufälliger Tonhöhe. Erscheint im Inspector als aufklappbarer Block.
 [System.Serializable]
 public class Sfx
 {
     [Tooltip("Ein oder mehrere Clips. Bei mehreren wird jedes Mal zufällig einer gewählt.")]
     public AudioClip[] clips;
-    [Range(0f, 1f)] public float volume = 0.8f;
+    [Range(0f, 1f), Tooltip("Lautstärke")] public float volume = 0.8f;
     [Tooltip("Tonhöhe: zufällig zwischen den beiden Werten (1 = normal, 1.2 = höher, 0.8 = tiefer).")]
     public Vector2 pitch = new Vector2(0.95f, 1.05f);
     [Tooltip("Erst ab dieser Stelle abspielen (Sekunden). 0 = von Anfang an.")]
@@ -23,13 +22,18 @@ public class Sfx
 
     // Kurzform: sfx.Play() statt SoundFX.Play(sfx)
     public AudioSource Play() => SoundFX.Play(this, 1f);
+    // Kurzform mit Tonhöhen-Faktor
     public AudioSource Play(float pitchMultiplier) => SoundFX.Play(this, pitchMultiplier);
 }
 
-// Spielt Sounds ab. Legt sich beim ersten Benutzen selbst an (nichts einrichten nötig).
-// Hat 16 Kanäle, die reihum benutzt werden.
+// SoundFX: spielt Sounds ab – 16 Kanäle, die reihum benutzt werden. Lautstärke = Sound × Spieler-Einstellung × Boost.
+// Aufbau: nichts zu tun – legt sich beim ersten Benutzen selbst an.
 public class SoundFX : MonoBehaviour
 {
+    // =====================================================================
+    // Interne Werte
+    // =====================================================================
+
     const int SourceCount = 16;
 
     static SoundFX instance;
@@ -59,6 +63,10 @@ public class SoundFX : MonoBehaviour
         }
     }
 
+    // =====================================================================
+    // Für andere Skripte
+    // =====================================================================
+
     // Sound abspielen und die Quelle zurückgeben (zum vorzeitigen Stoppen)
     public static AudioSource Play(Sfx sfx, float pitchMultiplier = 1f) => Play(sfx, pitchMultiplier, 1f, 0f);
 
@@ -76,7 +84,8 @@ public class SoundFX : MonoBehaviour
         var src = self.sources[index];
 
         src.pitch = Random.Range(sfx.pitch.x, sfx.pitch.y) * pitchMultiplier;
-        src.volume = sfx.volume * volumeMultiplier;
+        // Gesamt-Lautstärke aller Sounds (Spieler-Einstellung × Lautstärke aus "SoundSettings"); Musik ist davon getrennt
+        src.volume = Mathf.Clamp01(sfx.volume * volumeMultiplier * SoundVolume.Value * SoundSettings.Boost);
         src.panStereo = Mathf.Clamp(pan, -1f, 1f);
         src.clip = clip;
         src.time = Mathf.Clamp(sfx.startAt, 0f, Mathf.Max(0f, clip.length - 0.01f));
@@ -98,6 +107,10 @@ public class SoundFX : MonoBehaviour
         instance.fades[index] = instance.StartCoroutine(instance.FadeRoutine(src, time));
     }
 
+    // =====================================================================
+    // Ausblenden
+    // =====================================================================
+
     // Nach maxLength ausblenden und stoppen (Echtzeit; Pitch verändert die Dauer mit)
     IEnumerator StopAfter(AudioSource src, Sfx sfx)
     {
@@ -118,5 +131,20 @@ public class SoundFX : MonoBehaviour
             yield return null;
         }
         src.Stop();
+    }
+}
+
+// SoundVolume: Gesamt-Lautstärke aller Sounds für den Spieler (0–1, wird gespeichert). Musik ist getrennt (MusicVolume).
+// Eingestellt wird sie im Einstellungs-Menü (SettingsMenu).
+public static class SoundVolume
+{
+    const string Key = "SoundVolume";
+    static float? cached;
+
+    // Lautstärke lesen (einmal aus dem Speicher) bzw. setzen und speichern
+    public static float Value
+    {
+        get { if (cached == null) cached = PlayerPrefs.GetFloat(Key, 1f); return cached.Value; }
+        set { cached = Mathf.Clamp01(value); PlayerPrefs.SetFloat(Key, cached.Value); PlayerPrefs.Save(); }
     }
 }

@@ -4,9 +4,8 @@ using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using UnityEngine.Video;
 
-// Intro-Video: spielt kleiner und mittig auf schwarzem Hintergrund, mit Skip-Knopf.
-// Danach Schwarzblende ins Spiel.
-// Auf ein Objekt in der Intro-Szene legen (z. B. auf den Canvas).
+// IntroPlayer: spielt das Intro-Video mittig auf schwarzem Hintergrund, mit Skip-Knopf. Danach Schwarzblende ins Spiel.
+// Aufbau: auf ein Objekt in der Intro-Szene legen (z. B. den Canvas), RawImage als "Screen" eintragen.
 public class IntroPlayer : MonoBehaviour
 {
     // =====================================================================
@@ -25,7 +24,7 @@ public class IntroPlayer : MonoBehaviour
     public bool skipWithKeys = true;
     [Tooltip("Empfohlen: die Musik als eigene Audiodatei (WAV). Dann läuft das Video stumm und der Ton kommt von hier. Leer = Ton aus dem Video.")]
     public AudioClip introAudio;
-    [Range(0f, 1f)] public float volume = 1f;
+    [Range(0f, 1f), Tooltip("Lautstärke des Intros")] public float volume = 1f;
 
     // =====================================================================
     // Interne Werte

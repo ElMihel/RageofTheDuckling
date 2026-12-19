@@ -1,11 +1,11 @@
 using System.Collections;
 using UnityEngine;
 
-// Kröte: läuft hin und her, macht Pausen und quakt, greift die Ente mit der Zunge an.
+// FrogEnemy: Kröte. Läuft hin und her, macht Pausen und quakt, greift die Ente mit der Zunge an.
 // Getroffen: blitzt weiß, fliegt zurück. Vom Sturzflug getroffen: ist betäubt.
 // Besiegt: fliegt wie im Cartoon drehend aus dem Bild.
 [RequireComponent(typeof(Rigidbody2D))]
-public class FrogEnemy : MonoBehaviour, IHittable, IDamageSource, IStunnable
+public class FrogEnemy : MonoBehaviour, IHittable, IDamageSource, IStunnable, IRammable
 {
     // =====================================================================
     // Einstellungen
@@ -62,6 +62,11 @@ public class FrogEnemy : MonoBehaviour, IHittable, IDamageSource, IStunnable
     public bool tongueTurnDuringWindup = true;
     [Tooltip("So lange muss die Ente auf der anderen Seite sein, bis die Kröte sich umdreht (kleine Verzögerung = fair).")]
     public float tongueTurnDelay = 0.12f;
+    [Tooltip("An: Die Kröte bemerkt die Ente nur, wenn sie in ihre Richtung schaut (Ente vor ihr) – oder wenn sie angegriffen wird.\n" +
+             "Steht die Ente hinter ihr, reagiert sie nicht, bis sie sich von selbst umdreht. Aus: dreht sich immer zur Ente um.")]
+    public bool onlyNoticeInFront = true;
+    [Tooltip("So lange bleibt sie aufmerksam, nachdem sie die Ente aus den Augen verloren hat (Sekunden)")]
+    public float forgetTime = 3f;
     [Tooltip("Nach einem Umdrehen zur Ente kann sich die Kröte so lange nicht wieder umdrehen (verhindert Hin-und-her-Zappeln).")]
     public float turnToPlayerCooldown = 0.6f;
     [Tooltip("So schnell folgt die Zunge der Ente während der Vorwarnung (Grad pro Sekunde). Klein = träge.")]
@@ -87,6 +92,20 @@ public class FrogEnemy : MonoBehaviour, IHittable, IDamageSource, IStunnable
     public SpriteRenderer tongueTip;
     [Tooltip("Zunge stoppt an Wänden und Boden.")]
     public bool tongueStopsAtWalls = true;
+
+    [Header("Warnung vor dem Zungenangriff")]
+    [Tooltip("Prefab mit dem Ausrufezeichen (Sprite oder TextMeshPro-Text \"!\"). Erscheint über dem Kopf, solange die Kröte zielt.")]
+    public GameObject warningSign;
+    [Tooltip("Position über den Füßen: X = nach vorne (in Blickrichtung), Y = Höhe.")]
+    public Vector2 warningOffset = new Vector2(0f, 1.1f);
+    [Tooltip("So viel größer ploppt das Zeichen am Anfang auf.")]
+    public float warningPopScale = 1.4f;
+    [Tooltip("So stark wippt das Zeichen auf und ab (Einheiten).")]
+    public float warningBob = 0.05f;
+    [Tooltip("So lange vor dem Schuss blinkt das Zeichen schnell (Sekunden). 0 = kein Blinken.")]
+    public float warningBlinkTime = 0.2f;
+    [Tooltip("Optional: Sound, wenn das Zeichen erscheint.")]
+    public Sfx warningSound;
 
     [Header("Sounds")]
     [Tooltip("Quaken in der Pause. Pitch-Bereich für Abwechslung, z. B. 0.85 - 1.15.")]
@@ -122,12 +141,20 @@ public class FrogEnemy : MonoBehaviour, IHittable, IDamageSource, IStunnable
     [Header("Betäubt")]
     [Tooltip("Optional: Effekt über dem Kopf, solange die Kröte betäubt ist (z. B. kreisende Sterne).")]
     public GameObject stunEffect;
+    [Tooltip("So schwer ist er, solange er betäubt ist: Die Ente kann ihn dann nicht herumschieben oder mit dem Kopf hochheben")]
+    public float stunnedMass = 100f;
     [Tooltip("Position des Effekts: X = nach vorne (in Blickrichtung), Y = Höhe über den Füßen.")]
     public Vector2 stunEffectOffset = new Vector2(0f, 0.8f);
     [Tooltip("Wie stark die Kröte beim Betäubtsein hin und her schwankt (Grad).")]
     public float dizzySway = 6f;
     [Tooltip("An: Ein Schlag weckt die betäubte Kröte sofort auf.")]
     public bool hitEndsStun = false;
+
+    [Header("Ins Wasser fallen")]
+    [Tooltip("Fällt die Kröte ins Wasser (z. B. vom Stier-Dash von der Seerose geschubst), geht sie unter.")]
+    public bool drownInWater = true;
+    [Tooltip("So tief unter der Wasseroberfläche gilt sie als untergegangen.")]
+    public float drownDepth = 0.5f;
 
     [Header("Tod")]
     public GameObject deathEffect;
@@ -177,12 +204,16 @@ public class FrogEnemy : MonoBehaviour, IHittable, IDamageSource, IStunnable
     // Treffer und Betäubung
     float stunTimer, dizzyTimer;
     GameObject activeStunEffect;
+    float baseMass = 1f;
 
     // Zunge
     TongueState tongueState = TongueState.None;
     float tongueTimer, tongueCooldownTimer, tongueAim, tongueLength, windupTotal, tongueTurnTimer, playerTurnCooldown;
     bool tongueHitDone;
+    float noticedUntil = -999f; // bis wann sie die Ente bemerkt hat
     Vector3 tongueBodyBaseScale = Vector3.one;
+    GameObject activeWarning;
+    Vector3 warningBaseScale = Vector3.one;
 
     // Grafik
     Vector3 visualBaseScale = Vector3.one;
@@ -203,6 +234,7 @@ public class FrogEnemy : MonoBehaviour, IHittable, IDamageSource, IStunnable
     void Awake()
     {
         rb = GetComponent<Rigidbody2D>();
+        baseMass = rb ? rb.mass : 1f;
         hp = maxHealth;
         startX = transform.position.x;
         stateTimer = Random.Range(walkTime.x, walkTime.y);
@@ -229,6 +261,7 @@ public class FrogEnemy : MonoBehaviour, IHittable, IDamageSource, IStunnable
     {
         UpdateVisual();
         if (dead) return;
+        if (drownInWater && CheckDrown()) return;
 
         grounded = groundCheck != null && rb.linearVelocity.y <= 0.1f &&
                    Physics2D.OverlapBox(groundCheck.position, groundCheckSize, 0f, groundLayer);
@@ -416,9 +449,11 @@ public class FrogEnemy : MonoBehaviour, IHittable, IDamageSource, IStunnable
 
         int side = d.x >= 0f ? 1 : -1;
         int oldFacing = facing;
+        if (side == facing) Notice();   // Ente steht vor ihr: bemerkt
         if (side != facing)
         {
             if (!tongueTurnToPlayer || playerTurnCooldown > 0f) return false;
+            if (onlyNoticeInFront && !Noticed) return false; // hinter ihr und noch nicht bemerkt: nichts tun
             facing = side; // probeweise umdrehen, nur behalten, wenn sie wirklich angreift
         }
 
@@ -431,6 +466,10 @@ public class FrogEnemy : MonoBehaviour, IHittable, IDamageSource, IStunnable
         return true;
     }
 
+    // Aufmerksamkeit: bemerkt (vorne gesehen oder angegriffen) bleibt sie eine Weile, dann vergisst sie die Ente wieder
+    void Notice() => noticedUntil = Time.time + forgetTime;
+    bool Noticed => !onlyNoticeInFront || Time.time < noticedUntil;
+
     // Vorwarnung beginnen (Zunge schaut raus, Kröte zielt)
     void StartTongue()
     {
@@ -439,6 +478,7 @@ public class FrogEnemy : MonoBehaviour, IHittable, IDamageSource, IStunnable
         tongueTurnTimer = 0f;
         tongueTimer = 0f;
         tongueHitDone = false;
+        ShowWarning();
         tongueLength = 0f;
         tongueAim = Mathf.Clamp(AngleToPlayer(), -tongueMaxDownAngle, tongueMaxUpAngle);
         squash = new Vector2(1.05f, 0.95f);
@@ -456,6 +496,7 @@ public class FrogEnemy : MonoBehaviour, IHittable, IDamageSource, IStunnable
         {
             case TongueState.Windup:
                 {
+                    UpdateWarning();
                     if (player && tongueTimer < windupTotal - tongueAimLock) UpdateWindupAim();
                     float t = tongueWindup > 0f ? tongueTimer / tongueWindup : 1f;
                     // Animation einmal abspielen, dann letztes Bild halten
@@ -523,6 +564,7 @@ public class FrogEnemy : MonoBehaviour, IHittable, IDamageSource, IStunnable
     // In die nächste Phase der Zunge wechseln
     void NextTongueState(TongueState next)
     {
+        HideWarning(); // ab dem Schuss ist die Warnung vorbei
         tongueState = next;
         tongueTimer = 0f;
         if (next == TongueState.Shoot)
@@ -630,6 +672,42 @@ public class FrogEnemy : MonoBehaviour, IHittable, IDamageSource, IStunnable
         if (tongueTip) tongueTip.enabled = false;
     }
 
+    // Ausrufezeichen über dem Kopf erzeugen (Kind der Kröte, damit es mitwandert)
+    void ShowWarning()
+    {
+        HideWarning();
+        if (!warningSign) return;
+        activeWarning = Instantiate(warningSign, transform);
+        warningBaseScale = activeWarning.transform.localScale;
+        UpdateWarning();
+        PlaySound(warningSound);
+    }
+
+    // Zeichen über dem Kopf halten: aufploppen, leicht wippen, kurz vor dem Schuss schnell blinken
+    void UpdateWarning()
+    {
+        if (!activeWarning) return;
+        activeWarning.transform.localPosition = new Vector3(
+            warningOffset.x * facing,
+            warningOffset.y + Mathf.Sin(tongueTimer * 18f) * warningBob, 0f);
+
+        float t = tongueTimer;
+        float pop = t < 0.08f ? Mathf.Lerp(0.2f, warningPopScale, t / 0.08f)
+                              : Mathf.Lerp(warningPopScale, 1f, Mathf.Clamp01((t - 0.08f) / 0.1f));
+        activeWarning.transform.localScale = warningBaseScale * pop;
+
+        bool blink = warningBlinkTime > 0f && t > windupTotal - warningBlinkTime;
+        bool visible = !blink || Mathf.Repeat(t, 0.08f) < 0.05f;
+        foreach (var r in activeWarning.GetComponentsInChildren<Renderer>()) r.enabled = visible;
+    }
+
+    // Zeichen entfernen
+    void HideWarning()
+    {
+        if (activeWarning) Destroy(activeWarning);
+        activeWarning = null;
+    }
+
     // Angriff normal beenden, kurz verschnaufen, dann weiterlaufen
     void EndTongue()
     {
@@ -644,6 +722,7 @@ public class FrogEnemy : MonoBehaviour, IHittable, IDamageSource, IStunnable
     // Angriff sofort abbrechen (z. B. bei einem Treffer)
     void CancelTongue()
     {
+        HideWarning();
         if (tongueState == TongueState.None) return;
         tongueState = TongueState.None;
         tongueLength = 0f;
@@ -681,6 +760,7 @@ public class FrogEnemy : MonoBehaviour, IHittable, IDamageSource, IStunnable
         float vy = direction.y < 0f ? -2f : 3f + 2f * force;
         rb.linearVelocity = new Vector2(direction.x * knockback * force, vy);
         if (Mathf.Abs(direction.x) > 0.1f) facing = direction.x > 0 ? -1 : 1; // schaut zur Ente
+        Notice(); // angegriffen = bemerkt
         return false;
     }
 
@@ -707,11 +787,76 @@ public class FrogEnemy : MonoBehaviour, IHittable, IDamageSource, IStunnable
         if (dizzyTimer <= 0f) EndStun();
     }
 
+    // Vom Stier-Dash gerammt: wegfliegen und kurz betäubt sein (Schaden nur, wenn eingestellt)
+    public void Ram(Vector2 direction, float force, int damage, float stunTime)
+    {
+        if (dead) return;
+        if (!immortal) hp -= damage;
+        if (hp <= 0)
+        {
+            Die(direction, force / 5f);
+            return;
+        }
+        PlaySound(hitSound);
+        if (damage > 0) { StopCoroutine(nameof(Flash)); StartCoroutine(nameof(Flash)); } // Blitz nur bei echtem Schaden
+        Stun(stunTime);
+        stunTimer = 0f;
+        if (Mathf.Abs(direction.x) > 0.1f) facing = direction.x > 0 ? -1 : 1; // schaut zur Ente
+        Notice(); // angegriffen = bemerkt
+        rb.linearVelocity = direction * force; // Flugrichtung und -tempo kommen von der Ente
+        squash = new Vector2(1f - hitSquash * 2f, 1f + hitSquash * 2f);
+    }
+
+    // Ist die Kröte ins Wasser gefallen? Dann untergehen lassen
+    bool CheckDrown()
+    {
+        foreach (var w in WaterZone.All)
+        {
+            if (!w.ContainsX(transform.position.x)) continue;
+            if (transform.position.y > w.SurfaceY - drownDepth) return false;
+            Drown();
+            return true;
+        }
+        return false;
+    }
+
+    // Untergehen: nicht mehr gefährlich, langsam absinken, dann verschwinden
+    void Drown()
+    {
+        dead = true;
+        CancelTongue();
+        if (activeStunEffect) Destroy(activeStunEffect);
+        PlaySound(deathSound.HasClip ? deathSound : hitSound);
+        foreach (var col in GetComponentsInChildren<Collider2D>()) col.enabled = false;
+        rb.gravityScale = 0.2f;
+        rb.linearVelocity = new Vector2(0f, -1f);
+        LevelProgress.EnemyDefeated();   // untergegangen zählt auch als besiegt
+        StartCoroutine(SinkFade(0.8f));  // beim Absinken ausblenden, statt hinter den Seerosen zu "verschwinden"
+        Destroy(gameObject, 1f);
+    }
+
+    // Alle Bilder in time Sekunden durchsichtig machen
+    IEnumerator SinkFade(float time)
+    {
+        var rends = GetComponentsInChildren<SpriteRenderer>();
+        var start = new float[rends.Length];
+        for (int i = 0; i < rends.Length; i++) start[i] = rends[i] ? rends[i].color.a : 1f;
+        for (float t = 0f; t < time; t += Time.deltaTime)
+        {
+            float k = 1f - t / time;
+            for (int i = 0; i < rends.Length; i++)
+                if (rends[i]) { var c = rends[i].color; c.a = start[i] * k; rends[i].color = c; }
+            yield return null;
+        }
+        foreach (var r in rends) if (r) { var c = r.color; c.a = 0f; r.color = c; }
+    }
+
     // Von außen betäuben (z. B. Sturzflug der Ente)
     public void Stun(float duration)
     {
         if (dead || duration <= 0f) return;
         dizzyTimer = Mathf.Max(dizzyTimer, duration);
+        if (rb) rb.mass = stunnedMass; // schwer: die Ente kann ihn nicht herumschieben oder mit dem Kopf hochheben
         CancelTongue();
         squash = new Vector2(1.4f, 0.6f);
         currentAnim = null;
@@ -733,6 +878,7 @@ public class FrogEnemy : MonoBehaviour, IHittable, IDamageSource, IStunnable
     void EndStun()
     {
         dizzyTimer = 0f;
+        if (rb) rb.mass = baseMass;
         if (activeStunEffect) Destroy(activeStunEffect);
         walkState = WalkState.Walking;
         stateTimer = Random.Range(walkTime.x, walkTime.y);
@@ -773,6 +919,7 @@ public class FrogEnemy : MonoBehaviour, IHittable, IDamageSource, IStunnable
     // Besiegt: Collider aus, drehend aus dem Bild fliegen, nach 1,5 s löschen
     void Die(Vector2 direction, float force)
     {
+        LevelProgress.EnemyDefeated();   // für die Fortschritts-Ansicht und die 2. Ente
         dead = true;
         PlaySound(deathSound.HasClip ? deathSound : hitSound);
         if (spriteRenderer) spriteRenderer.color = defaultColor;
@@ -816,6 +963,7 @@ public class FrogEnemy : MonoBehaviour, IHittable, IDamageSource, IStunnable
         float dist = Vector2.Distance(listener, transform.position);
         float volume = 1f - Mathf.InverseLerp(fullVolumeDistance, hearingDistance, dist);
         volume *= volume; // klingt natürlicher als linear
+        volume *= SoundBlocker.Factor(transform.position, listener); // Höhlen dämpfen
         float pan = Mathf.Clamp((transform.position.x - listener.x) / Mathf.Max(hearingDistance, 0.01f), -1f, 1f) * stereoAmount;
         SoundFX.Play(sfx, 1f, volume, pan);
     }

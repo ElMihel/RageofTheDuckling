@@ -1,8 +1,9 @@
 using UnityEngine;
 
-// Parallax-Ebene: bewegt sich langsamer (oder schneller) als die Kamera.
-// Auf jede Hintergrund-Ebene legen (Objekt mit Sprite Renderer oder leeres Objekt mit mehreren Sprites darunter).
-[DefaultExecutionOrder(100)] // nach der Kamera, sonst ruckelt es
+// Parallax: Hintergrund-Ebene, die sich langsamer (oder schneller) als die Kamera bewegt – wirkt dadurch weit weg (oder nah).
+// Aufbau: auf jede Hintergrund-Ebene legen (Objekt mit Sprite Renderer oder leeres Objekt mit mehreren Sprites darunter).
+// Läuft nach der Kamera, sonst ruckelt es.
+[DefaultExecutionOrder(100)]
 public class Parallax : MonoBehaviour
 {
     // =====================================================================
@@ -22,6 +23,12 @@ public class Parallax : MonoBehaviour
 
     [Tooltip("Dasselbe für hoch/runter. Meist kleiner oder gleich wie X.")]
     [Range(-1f, 1f)] public float factorY = 0.5f;
+
+    [Tooltip("Begrenzt, wie weit die Ebene beim Hoch/Runter höchstens 'mitwandert' (Einheiten).\n" +
+             "Verhindert Lücken zwischen Ebenen, wenn die Ente sehr hoch springt. 0 = keine Grenze")]
+    public float maxShiftUp = 0f;
+    [Tooltip("Dasselbe nach unten (Einheiten). 0 = keine Grenze")]
+    public float maxShiftDown = 0f;
 
     [Tooltip("Eigene langsame Bewegung, z. B. Wolken im Wind (Einheiten pro Sekunde, negativ = nach links).")]
     public float driftX = 0f;
@@ -60,13 +67,18 @@ public class Parallax : MonoBehaviour
     void LateUpdate()
     {
         if (!cam) return;
-        Vector3 delta = cam.position - camStart;
-        Vector3 pos = startPos + new Vector3(delta.x * factorX + driftX * Time.time, delta.y * factorY, 0f);
+        // Kamera-Position OHNE Wackeln: sonst wackeln weit entfernte Ebenen mit und gleichen das Wackeln aus
+        Vector3 delta = (cam.position - CameraFollow.CurrentShake) - camStart;
+        float shiftY = delta.y * factorY;
+        // weiche Grenze: kleine Bewegungen bleiben fast gleich, große werden immer langsamer und nähern sich der Grenze
+        if (shiftY > 0f && maxShiftUp > 0f) shiftY = maxShiftUp * Tanh(shiftY / maxShiftUp);
+        if (shiftY < 0f && maxShiftDown > 0f) shiftY = -maxShiftDown * Tanh(-shiftY / maxShiftDown);
+        Vector3 pos = startPos + new Vector3(delta.x * factorX + driftX * Time.time, shiftY, 0f);
 
         if (loopX && width > 0f)
         {
             // ist die Kamera eine ganze Breite weiter, Ebene nachrücken
-            float camRel = cam.position.x - pos.x;
+            float camRel = cam.position.x - CameraFollow.CurrentShake.x - pos.x;
             pos.x += Mathf.Floor((camRel + width * 0.5f) / width) * width;
         }
         transform.position = pos;
@@ -75,6 +87,13 @@ public class Parallax : MonoBehaviour
     // =====================================================================
     // Hilfen
     // =====================================================================
+
+    // Weiche Begrenzung: wächst erst fast gerade, nähert sich dann immer langsamer 1 (bzw. -1)
+    static float Tanh(float x)
+    {
+        float e = Mathf.Exp(2f * Mathf.Clamp(x, -10f, 10f));
+        return (e - 1f) / (e + 1f);
+    }
 
     // Kopie des Sprites als Kind-Objekt mit Abstand offsetX anlegen
     void MakeCopy(SpriteRenderer sr, float offsetX)

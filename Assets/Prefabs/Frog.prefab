@@ -75,7 +75,7 @@ SpriteRenderer:
   m_LightmapParameters: {fileID: 0}
   m_SortingLayerID: 0
   m_SortingLayer: 0
-  m_SortingOrder: 21
+  m_SortingOrder: 52
   m_Sprite: {fileID: 21300000, guid: dd7d5b57a3ebe3640b17aec822203564, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_FlipX: 1
@@ -115,7 +115,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 622097260844086813}
   serializedVersion: 2
-  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0.18241179, y: 0.55091447, z: -0.008304848}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
@@ -168,9 +168,8 @@ MonoBehaviour:
   immortal: 0
   maxHealth: 3
   contactDamage: 1
-  walkMode: 1
   walkSpeed: 1.5
-  patrolDistance: 3
+  patrolDistance: 2.94
   turnAtEdges: 1
   walkTime: {x: 2, y: 4}
   idleTime: {x: 1, y: 2.5}
@@ -179,10 +178,6 @@ MonoBehaviour:
   - 0.75
   croakChance: 0.6
   croakDuration: 1
-  hopInterval: 1.4
-  hopForce: {x: 3.5, y: 8}
-  noticeRange: 7
-  crouchTime: 0.3
   groundCheck: {fileID: 6103117417235276386}
   groundCheckSize: {x: 0.5, y: 0.1}
   groundLayer:
@@ -198,6 +193,8 @@ MonoBehaviour:
   tongueWindupHold: {x: 0.4, y: 0.7}
   tongueTurnDuringWindup: 1
   tongueTurnDelay: 0.1
+  onlyNoticeInFront: 1
+  forgetTime: 3
   turnToPlayerCooldown: 0.6
   tongueAimSpeed: 90
   tongueAimLock: 0.15
@@ -211,6 +208,18 @@ MonoBehaviour:
   tongueBody: {fileID: 7819377831770258171}
   tongueTip: {fileID: 4007229656198145932}
   tongueStopsAtWalls: 1
+  warningSign: {fileID: 5920974899016233658, guid: 1230c687a0f1c734fab715b26d9696f7, type: 3}
+  warningOffset: {x: 0.25, y: -1.3}
+  warningPopScale: 1.4
+  warningBob: 0.05
+  warningBlinkTime: 0.2
+  warningSound:
+    clips: []
+    volume: 0.8
+    pitch: {x: 0.95, y: 1.05}
+    startAt: 0
+    maxLength: 0
+    fadeOut: 0.05
   croakSound:
     clips:
     - {fileID: 8300000, guid: 114c4727757bc0245ba564a4df5a8e48, type: 3}
@@ -261,9 +270,12 @@ MonoBehaviour:
   flashCount: 2
   flashPulse: 0.07
   stunEffect: {fileID: 701477675040557890, guid: e7236a287fcc9e34b855bb3905fc5157, type: 3}
+  stunnedMass: 100
   stunEffectOffset: {x: 0.21, y: 0.8}
   dizzySway: 6
   hitEndsStun: 1
+  drownInWater: 1
+  drownDepth: 0.5
   deathEffect: {fileID: 0}
   deathLaunchRange: {x: 7, y: 11}
   deathSideSpeedRange: {x: 2, y: 4}
@@ -320,17 +332,26 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 1cbd30544beecf64a9a4c5f1c022aa77, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  previewInEditor: 1
+  useWaterBelow: 0
+  waterSearchRange: 4
   waterLine: {fileID: 0}
+  waterYOffset: 0
   findWaterLineByName: WaterLineFront
   reflectionMaterial: {fileID: 2100000, guid: e0fa9c3f614a7e54cb7a0970b685f450, type: 2}
   lockToWater: 0
   tint: {r: 0.6, g: 0.8, b: 0.9, a: 0.55}
-  waveStrength: 3
-  waveDensity: 3
-  waveSpeed: 2
-  fadeLength: 3
-  squash: 0.85
-  distanceScale: 1
+  waveStrength: 14.29
+  waveDensity: 52.3
+  waveSpeed: 2.47
+  fadeLength: 0.95
+  hideAboveHeight: 0
+  hideFade: 1
+  squash: 0.423
+  followX: 1
+  distanceScale: 0.771
+  groupMirror: 0
+  followWaves: 1
   reflectionOrder: 16
   includeChildren: 1
 --- !u!1 &1138799921892335699
@@ -440,7 +461,7 @@ SpriteRenderer:
   m_LightmapParameters: {fileID: 0}
   m_SortingLayerID: 0
   m_SortingLayer: 0
-  m_SortingOrder: 20
+  m_SortingOrder: 51
   m_Sprite: {fileID: 21300000, guid: 289b09c6128cf164f84364cea6acd31e, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_FlipX: 1
@@ -549,7 +570,7 @@ SpriteRenderer:
   m_LightmapParameters: {fileID: 0}
   m_SortingLayerID: 0
   m_SortingLayer: 0
-  m_SortingOrder: 19
+  m_SortingOrder: 50
   m_Sprite: {fileID: 21300000, guid: 6d5353988d6a2d840b3a9678881a2b85, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_FlipX: 1

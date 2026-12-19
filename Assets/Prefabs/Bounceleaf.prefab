@@ -26,7 +26,7 @@ Transform:
   m_GameObject: {fileID: 3561162881518300198}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 10.59, y: 1.52, z: 0}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -75,13 +75,13 @@ SpriteRenderer:
   m_LightmapParameters: {fileID: 0}
   m_SortingLayerID: 0
   m_SortingLayer: 0
-  m_SortingOrder: 9
-  m_Sprite: {fileID: 6958478921626894049, guid: 633aab33be6a50947a6fe4af6e1e4beb, type: 3}
+  m_SortingOrder: 53
+  m_Sprite: {fileID: 21300000, guid: 633aab33be6a50947a6fe4af6e1e4beb, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_FlipX: 0
   m_FlipY: 0
   m_DrawMode: 0
-  m_Size: {x: 1.3, y: 0.69}
+  m_Size: {x: 0.78125, y: 1.5625}
   m_AdaptiveModeThreshold: 0.5
   m_SpriteTileMode: 0
   m_WasSpriteAssigned: 1
@@ -115,9 +115,9 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 4558048473687106034}
   serializedVersion: 2
-  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 49.19, y: -2.82, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_LocalScale: {x: 3, y: 3, z: 3}
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 4531298837565320512}
@@ -158,7 +158,7 @@ BoxCollider2D:
   m_UsedByEffector: 1
   m_CompositeOperation: 0
   m_CompositeOrder: 0
-  m_Offset: {x: 10.62, y: 1.39}
+  m_Offset: {x: 0, y: 0.46}
   m_SpriteTilingProperty:
     border: {x: 0, y: 0, z: 0, w: 0}
     pivot: {x: 0, y: 0}
@@ -168,7 +168,7 @@ BoxCollider2D:
     drawMode: 0
     adaptiveTiling: 0
   m_AutoTiling: 0
-  m_Size: {x: 1, y: 0.15}
+  m_Size: {x: 0.44, y: 0.06}
   m_EdgeRadius: 0
 --- !u!251 &3821734694477951708
 PlatformEffector2D:
@@ -205,10 +205,17 @@ MonoBehaviour:
   downDashMultiplier: 1.4
   minFallSpeed: 1.5
   leafVisual: {fileID: 4531298837565320512}
-  dipDepth: 0.25
-  springStiffness: 160
-  springDamping: 9
-  squashAmount: 0.15
+  dipDepth: -0.14
+  springStiffness: 500
+  springDamping: 15
+  squashAmount: 0.5
+  wobbleTilt: 6
+  stemVisual: {fileID: 0}
+  stemFollow: 0.6
+  fitColliderToLeaf: 1
+  colliderWidth: 0.85
+  colliderHeight: 0.2
+  colliderTopInset: 0.05
   bounceSound:
     clips:
     - {fileID: 8300000, guid: 77bfae0768795ea4695ca7eec1e1dec8, type: 3}
@@ -229,17 +236,26 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 1cbd30544beecf64a9a4c5f1c022aa77, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  previewInEditor: 1
+  useWaterBelow: 0
+  waterSearchRange: 4
   waterLine: {fileID: 0}
+  waterYOffset: -3.18
   findWaterLineByName: WaterLineFront
   reflectionMaterial: {fileID: 2100000, guid: e0fa9c3f614a7e54cb7a0970b685f450, type: 2}
-  lockToWater: 1
+  lockToWater: 0
   tint: {r: 0.6, g: 0.8, b: 0.9, a: 0.55}
-  waveStrength: 3
-  waveDensity: 18
-  waveSpeed: 2
-  fadeLength: 3
-  squash: 0.85
-  distanceScale: 1
+  waveStrength: 29.8
+  waveDensity: 56.7
+  waveSpeed: 1.94
+  fadeLength: 0.75
+  hideAboveHeight: 0
+  hideFade: 0.59
+  squash: 0.356
+  followX: 1
+  distanceScale: 0
+  groupMirror: 0
+  followWaves: 1
   reflectionOrder: 16
   includeChildren: 1
 --- !u!1 &5570357488670872795
@@ -268,7 +284,7 @@ Transform:
   m_GameObject: {fileID: 5570357488670872795}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 11.139999, y: 0, z: 0}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -317,13 +333,13 @@ SpriteRenderer:
   m_LightmapParameters: {fileID: 0}
   m_SortingLayerID: 0
   m_SortingLayer: 0
-  m_SortingOrder: 5
-  m_Sprite: {fileID: -4443444090980797276, guid: 825cea9964ecc234cb050065525f53da, type: 3}
+  m_SortingOrder: 52
+  m_Sprite: {fileID: 21300000, guid: 825cea9964ecc234cb050065525f53da, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_FlipX: 0
   m_FlipY: 0
   m_DrawMode: 0
-  m_Size: {x: 0.41, y: 2.96}
+  m_Size: {x: 0.78125, y: 1.5625}
   m_AdaptiveModeThreshold: 0.5
   m_SpriteTileMode: 0
   m_WasSpriteAssigned: 1

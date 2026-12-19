@@ -1,41 +1,24 @@
 using UnityEngine;
-using UnityEngine.InputSystem;
 
-// Reset-Knöpfe im Spiel.
-// Reset: Level neu starten (Ente, Gegner, Seerosen ... alles wie am Anfang).
-// Full Reset: zurück zum Intro-Video.
-// Auf ein Objekt im Canvas legen und die Buttons mit ResetLevel() bzw. FullReset() verbinden.
+// GameMenu: blendet das Level beim Start aus Schwarz ein (z. B. wenn man im Editor direkt im Level startet).
+// Neustarten und Hauptmenü macht jetzt das Pause-Menü (PauseMenu).
+// Aufbau: auf ein Objekt im Level legen (z. B. den Canvas).
 public class GameMenu : MonoBehaviour
 {
-    [Tooltip("Name der Intro-Szene (genau wie in den Build Settings).")]
-    public string introSceneName = "Intro";
-    [Tooltip("Beim Spielstart aus Schwarz einblenden (falls man nicht übers Intro kommt, z. B. beim Testen im Editor).")]
+    // =====================================================================
+    // Einstellungen
+    // =====================================================================
+
+    [Tooltip("Beim Levelstart aus Schwarz einblenden (passiert nicht doppelt, wenn schon ein Szenenwechsel einblendet)")]
     public bool fadeInOnStart = true;
 
-    [Header("Tasten (optional)")]
-    public bool useKeys = true;
-    [Tooltip("R = Level neu starten")]
-    public Key resetKey = Key.R;
-    [Tooltip("F5 = alles neu mit Intro")]
-    public Key fullResetKey = Key.F5;
+    // =====================================================================
+    // Unity
+    // =====================================================================
 
     // Einblenden, falls nicht schon ein Szenenwechsel selbst einblendet
     void Start()
     {
         if (fadeInOnStart && !SceneFader.Busy) SceneFader.FadeInFromBlack();
     }
-
-    // Reset-Tasten abfragen
-    void Update()
-    {
-        if (!useKeys || Keyboard.current == null) return;
-        if (Keyboard.current[resetKey].wasPressedThisFrame) ResetLevel();
-        if (Keyboard.current[fullResetKey].wasPressedThisFrame) FullReset();
-    }
-
-    // Level neu laden
-    public void ResetLevel() => SceneFader.ReloadCurrent();
-
-    // Zurück zum Intro
-    public void FullReset() => SceneFader.LoadScene(introSceneName);
 }

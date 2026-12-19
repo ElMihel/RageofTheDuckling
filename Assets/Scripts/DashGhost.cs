@@ -1,14 +1,27 @@
 using UnityEngine;
 
-// Nachbild beim Dash: verblasst und verschwindet von selbst.
-// Wird vom DuckController erzeugt, muss nirgends hingezogen werden.
+// DashGhost: Nachbild beim Dash – verblasst und löscht sich danach selbst.
+// Aufbau: nichts zu tun. Wird vom DuckController erzeugt.
 public class DashGhost : MonoBehaviour
 {
+    // =====================================================================
+    // Einstellungen
+    // =====================================================================
+
+    [Tooltip("So lange ist das Nachbild zu sehen (Sekunden)")]
     public float lifetime = 0.2f;
+
+    // =====================================================================
+    // Interne Werte
+    // =====================================================================
 
     SpriteRenderer sr;
     Color startColor;
     float t;
+
+    // =====================================================================
+    // Unity
+    // =====================================================================
 
     // Startfarbe merken
     void Start()
