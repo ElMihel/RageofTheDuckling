@@ -94,6 +94,7 @@ public class RageSmoke : MonoBehaviour
     // Alle Module des Partikelsystems aus den Einstellungen setzen (Form, Tempo, Wachsen, Farbe, Material)
     void Build()
     {
+        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear); // erst ganz stoppen, sonst darf die Dauer nicht geändert werden
         var main = ps.main;
         main.playOnAwake = false;
         main.loop = true;

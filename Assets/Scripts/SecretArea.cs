@@ -57,6 +57,7 @@ public class SecretArea : MonoBehaviour
     float reveal;                   // 0 = verdeckt, 1 = ganz offen
     bool peekingBelow;              // schaut gerade von unten rein?
     float peekSwitchTimer;
+    float otherCaveHold;            // Nachlauf: Ente war eben noch in einer angrenzenden Höhle
 
     // =====================================================================
     // Unity
@@ -133,22 +134,26 @@ public class SecretArea : MonoBehaviour
         {
             if (a == this || !a.duckInsideNow) continue;
             var gap = area.Distance(a.area);
-            if (!gap.isValid || gap.distance <= peekDistance) return fromOtherCave;
+            if (!gap.isValid || gap.distance <= peekDistance) { otherCaveHold = 0.8f; return fromOtherCave; }
         }
+        // kurz nachhalten: rutscht die Ente beim Springen kurz aus der anderen Höhle raus, blinkt das Cover sonst
+        if (otherCaveHold > 0f) { otherCaveHold -= Time.deltaTime; return fromOtherCave; }
 
         // von draußen WIRKLICH unter der Höhle (nicht daneben!) und nah dran.
         // Mit Spielraum: einmal am Reinschauen, hört es erst auf, wenn die Ente klar weggeht
         // (sonst blendet das Cover an der Grenze dauernd ein und aus)
         var b = area.bounds;
+        // (großzügig, damit Hochspringen im Schacht darunter das Cover nicht dauernd an- und ausmacht)
         float extra = peekingBelow ? 0.6f : 0f;
         bool belowX = p.x > b.min.x + 0.2f - extra && p.x < b.max.x - 0.2f + extra; // waagerecht unter der Höhle
-        bool belowY = p.y < b.min.y - belowMargin + extra * 0.5f;                     // deutlich tiefer als ihr Boden
-        bool near = b.min.y - p.y <= peekDistance + extra;
+        bool belowY = p.y < b.min.y - belowMargin + extra;                            // deutlich tiefer als ihr Boden
+        bool near = b.min.y - p.y <= peekDistance + (peekingBelow ? 2.5f : 0f);       // offen bleibt es auch etwas tiefer
         bool want = belowX && belowY && near;
         if (want != peekingBelow)
         {
             peekSwitchTimer += Time.deltaTime;
-            if (peekSwitchTimer >= 0.2f) { peekingBelow = want; peekSwitchTimer = 0f; }
+            float wait = want ? 0.2f : 0.8f;   // aufmachen schnell, zumachen erst, wenn die Ente klar weg ist
+            if (peekSwitchTimer >= wait) { peekingBelow = want; peekSwitchTimer = 0f; }
         }
         else peekSwitchTimer = 0f;
         return peekingBelow ? fromBelowAmount : 0f;

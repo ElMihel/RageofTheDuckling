@@ -12,9 +12,9 @@ public class LevelProgress : MonoBehaviour
 
     [Range(0f, 1f), Tooltip("So viel Prozent der Gegner braucht man für die 2. Ente (0.65 = 65 %)")]
     public float enemyPercentForDuck = 0.65f;
-    [Tooltip("Leeres Objekt am Start des Levels (für die Fortschritts-Leiste)")]
+    [Tooltip("Leeres Objekt am Start des Levels (für die Fortschritts-Leiste). Leer = wo die Ente startet")]
     public Transform startPoint;
-    [Tooltip("Leeres Objekt am Ziel des Levels (für die Fortschritts-Leiste)")]
+    [Tooltip("Leeres Objekt am Ziel des Levels (für die Fortschritts-Leiste). Leer = das LevelEnd")]
     public Transform goalPoint;
 
     // =====================================================================
@@ -47,6 +47,8 @@ public class LevelProgress : MonoBehaviour
     // =====================================================================
 
     DuckController duck;
+    float startX, goalX;     // Start und Ziel (ohne eingetragene Punkte: Startplatz der Ente bzw. das LevelEnd)
+    bool startSet, goalSet;
 
     // =====================================================================
     // Unity
@@ -68,10 +70,16 @@ public class LevelProgress : MonoBehaviour
     // Jedes Bild: wie weit ist die Ente zwischen Start und Ziel? (für die Fortschritts-Leiste)
     void Update()
     {
-        if (!startPoint || !goalPoint) return;
         if (!duck) duck = FindFirstObjectByType<DuckController>();
         if (!duck) return;
-        float t = Mathf.InverseLerp(startPoint.position.x, goalPoint.position.x, duck.transform.position.x);
+        if (!startSet) { startX = startPoint ? startPoint.position.x : duck.transform.position.x; startSet = true; }
+        if (!goalSet)
+        {
+            var end = goalPoint ? null : FindFirstObjectByType<LevelEnd>();
+            if (goalPoint || end) { goalX = goalPoint ? goalPoint.position.x : end.transform.position.x; goalSet = true; }
+        }
+        if (!goalSet) return;
+        float t = Mathf.InverseLerp(startX, goalX, duck.transform.position.x);
         if (GoalReached) t = 1f;
         LevelProgress01 = t;
     }
@@ -107,6 +115,24 @@ public class LevelProgress : MonoBehaviour
     {
         if (!Instance || Instance.GoalReached) return;
         Instance.GoalReached = true;
+        Instance.LevelProgress01 = 1f;
+        SaveSystem.StoreLevelStats(Instance.MakeStats());   // fürs nächste Level (z. B. Übersicht beim Boss)
         Changed?.Invoke();
     }
+
+    // =====================================================================
+    // Hilfen
+    // =====================================================================
+
+    // Aktuelle Zählerstände als Datensatz (zum Speichern)
+    SaveSystem.LevelStats MakeStats() => new SaveSystem.LevelStats
+    {
+        scene = gameObject.scene.name,
+        feathersFound = FeathersFound,
+        feathersTotal = FeathersTotal,
+        enemiesDefeated = EnemiesDefeated,
+        enemiesTotal = EnemiesTotal,
+        enemiesNeeded = EnemiesNeeded,
+        goal = GoalReached,
+    };
 }

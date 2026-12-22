@@ -1,6 +1,7 @@
 using UnityEngine;
 
-// Checkpoint: Läuft die Ente durch, startet sie nach einem Tod (oder dem Hecht) hier neu.
+// Checkpoint: Läuft die Ente durch, startet sie nach einem Tod (oder dem Hecht) hier neu – und es wird gespeichert
+// (im Laden-Menü kann man später hier wieder einsteigen).
 // Aufbau: Sprite (z. B. Fähnchen) + Box Collider 2D (wird automatisch zum Trigger) + dieses Skript.
 [RequireComponent(typeof(Collider2D))]
 public class Checkpoint : MonoBehaviour
@@ -19,6 +20,10 @@ public class Checkpoint : MonoBehaviour
     public Sprite activeSprite;
     [Tooltip("Kurze Meldung am Bildschirm. Leer = keine")]
     public string notice = "Checkpoint!";
+    [Tooltip("So heißt dieser Checkpoint im Laden-Menü, z. B. \"Level 1 – Brücke\"")]
+    public string saveName = "Level 1 – Checkpoint";
+    [Tooltip("Wird an die Meldung angehängt, wenn gespeichert wurde")]
+    public string savedText = " Gespeichert.";
 
     // =====================================================================
     // Interne Werte
@@ -33,7 +38,7 @@ public class Checkpoint : MonoBehaviour
     // Collider immer als Trigger benutzen (man soll durchlaufen, nicht dagegen)
     void Awake() => GetComponent<Collider2D>().isTrigger = true;
 
-    // Ente läuft durch: Startpunkt setzen, Ton, Effekt, Bild wechseln, Meldung zeigen
+    // Ente läuft durch: Startpunkt setzen, speichern, Ton, Effekt, Bild wechseln, Meldung zeigen
     void OnTriggerEnter2D(Collider2D other)
     {
         if (active) return;
@@ -41,12 +46,14 @@ public class Checkpoint : MonoBehaviour
         if (!duck) return;
         active = true;
 
-        duck.SetSpawnPoint((Vector2)transform.position + spawnOffset);
+        Vector2 spawn = (Vector2)transform.position + spawnOffset;
+        duck.SetSpawnPoint(spawn);
+        bool saved = SaveSystem.CheckpointReached(gameObject.name, saveName, spawn);
         SoundFX.Play(activateSound);
         if (activateEffect) Instantiate(activateEffect, transform.position, Quaternion.identity);
         var sr = GetComponent<SpriteRenderer>();
         if (sr && activeSprite) sr.sprite = activeSprite;
-        if (!string.IsNullOrEmpty(notice)) ScreenNotice.Show(notice);
+        if (!string.IsNullOrEmpty(notice)) ScreenNotice.Show(notice + (saved ? savedText : ""));
     }
 
     // Im Scene View: grüner Kreis, wo die Ente auftaucht

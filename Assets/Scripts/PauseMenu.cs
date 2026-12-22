@@ -71,11 +71,18 @@ public class PauseMenu : MonoBehaviour
         Hook(mainMenuButton, () => { Leave(); SceneFader.LoadScene(mainMenuScene); });
     }
 
-    // Ente holen, dieses Level als Spielstand merken (für "Spiel laden")
+    // Ente holen, dieses Level als Spielstand merken (für "Spiel laden"), beim Boss den Neustart-Knopf umbenennen
     void Start()
     {
         duck = FindAnyObjectByType<DuckController>();
         GameSettings.SaveLevel(SceneManager.GetActiveScene().name); // für "Spiel laden"
+
+        // Im Boss-Level heißt der Knopf "Boss neustarten"
+        if (restartButton && FindAnyObjectByType<MrPike>())
+        {
+            var label = restartButton.GetComponentInChildren<TMPro.TMP_Text>(true);
+            if (label) label.text = "Boss neustarten";
+        }
     }
 
     // Jedes Bild: Ente verzögert freigeben, Esc/≡/B abfragen, Pause gegen Hit-Stops verteidigen
@@ -119,6 +126,8 @@ public class PauseMenu : MonoBehaviour
     // Darf jetzt pausiert werden? (nicht während eines Szenenwechsels oder bei offener Fortschritts-Tafel)
     bool CanPause()
     {
+        if (GameOverScreen.IsShown) return false;            // bei Game Over kein Pausenmenü
+        if (FindAnyObjectByType<BossIntro>()) return false;  // im Boss-Intro keine Pause
         if (SceneFader.Busy) return false;
         if (ProgressPanel.IsOpen) return false;
         return true;

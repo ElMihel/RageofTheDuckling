@@ -118,6 +118,7 @@ public class ProgressPanel : MonoBehaviour
         bool pressed = (Keyboard.current != null && Keyboard.current.tabKey.wasPressedThisFrame)
                     || (Gamepad.current != null && Gamepad.current.selectButton.wasPressedThisFrame);
         if (PauseMenu.IsPaused) pressed = false; // im Pause-Menü nicht öffnen
+        if (GameOverScreen.IsShown) { pressed = false; open = false; IsOpen = false; } // bei Game Over nicht öffnen (und zumachen)
         if (pressed)
         {
             open = !open;
@@ -137,10 +138,13 @@ public class ProgressPanel : MonoBehaviour
         float e = 1f + c3 * Mathf.Pow(k - 1f, 3f) + c1 * Mathf.Pow(k - 1f, 2f);
         panelRect.localScale = Vector3.one * Mathf.LerpUnclamped(PopStartScale, 1f, e);
 
-        // Ente auf der Leiste
-        if (LevelProgress.Instance)
+        // Ente auf der Leiste (ohne LevelProgress hier, z. B. beim Boss: Stand vom letzten Level)
+        var here = CountingHere();
+        var last = here ? null : SaveSystem.LastLevelStats;
+        if (here || last != null)
         {
-            duckRect.anchorMin = duckRect.anchorMax = new Vector2(LevelProgress.Instance.LevelProgress01, 0.5f);
+            float pos = here ? here.LevelProgress01 : (last.goal ? 1f : 0f);
+            duckRect.anchorMin = duckRect.anchorMax = new Vector2(pos, 0.5f);
             duckRect.anchoredPosition = new Vector2(0f, duckSize.y * 0.3f);
         }
 
@@ -151,23 +155,31 @@ public class ProgressPanel : MonoBehaviour
     // Inhalt
     // =====================================================================
 
-    // Federn, Gegner-Zahl und Skills aus LevelProgress / PlayerUpgrades übernehmen
+    // Federn, Gegner-Zahl und Skills aus LevelProgress (oder dem gespeicherten letzten Level) / PlayerUpgrades übernehmen
     void Refresh()
     {
-        var p = LevelProgress.Instance;
-        if (!p || canvasObject == null) return;
+        if (canvasObject == null) return;
+        // Zählerstände: aus diesem Level, sonst (z. B. beim Boss) der gespeicherte Stand vom letzten Level
+        var p = CountingHere();
+        var last = p ? null : SaveSystem.LastLevelStats;
+        if (!p && last == null) { RefreshSkills(); return; }
+        int found = p ? p.FeathersFound : last.feathersFound;
+        int total = p ? p.FeathersTotal : last.feathersTotal;
+        int defeated = p ? p.EnemiesDefeated : last.enemiesDefeated;
+        int enemies = p ? p.EnemiesTotal : last.enemiesTotal;
+        bool enemyDuck = p ? p.DuckEnemies : enemies > 0 && defeated >= last.enemiesNeeded;
 
-        if (featherSlots.Length != p.FeathersTotal) BuildFeatherSlots(p.FeathersTotal);
-        noFeathersText.gameObject.SetActive(p.FeathersTotal == 0);
+        if (featherSlots.Length != total) BuildFeatherSlots(total);
+        noFeathersText.gameObject.SetActive(total == 0);
         for (int i = 0; i < featherSlots.Length; i++)
         {
-            bool found = i < p.FeathersFound;
-            featherSlots[i].sprite = found || !featherMissing ? featherFound : featherMissing;
-            featherSlots[i].color = found || featherMissing ? Color.white : Faded;
+            bool has = i < found;
+            featherSlots[i].sprite = has || !featherMissing ? featherFound : featherMissing;
+            featherSlots[i].color = has || featherMissing ? Color.white : Faded;
         }
 
-        enemyValue.text = $"{p.EnemiesDefeated} / {p.EnemiesTotal}";
-        enemyValue.color = p.DuckEnemies ? goldColor : textColor;
+        enemyValue.text = $"{defeated} / {enemies}";
+        enemyValue.color = enemyDuck ? goldColor : textColor;
         RefreshSkills();
     }
 
@@ -396,5 +408,15 @@ public class ProgressPanel : MonoBehaviour
         r.pivot = new Vector2(pivotX, 0.5f);
         r.anchoredPosition = pos;
         r.sizeDelta = size;
+    }
+
+    // LevelProgress dieser Szene – aber nur, wenn es hier auch etwas zu zählen gibt.
+    // Im Boss-Level (keine Federn, keine Gegner) wird stattdessen der Stand vom letzten Level gezeigt
+    static LevelProgress CountingHere()
+    {
+        var p = LevelProgress.Instance;
+        if (!p) return null;
+        bool nothingHere = p.FeathersTotal == 0 && p.EnemiesTotal == 0;
+        return nothingHere && SaveSystem.LastLevelStats != null ? null : p;
     }
 }

@@ -5,6 +5,8 @@ using UnityEngine.UI;
 
 // ScreenNotice: kurze Meldung, die links am Bildschirmrand reinrutscht, ein paar Sekunden bleibt und wieder rausrutscht.
 // Aufruf von überall: ScreenNotice.Show("Goldene Feder gefunden! 1/5");
+// Ohne Bild (auch wenn bei "Icon" eins eingetragen ist): ScreenNotice.Show("Text", null, true);
+// Bleibt stehen, bis ScreenNotice.Hide() kommt: ScreenNotice.Show("Text", null, true, true);
 // Aufbau: optional in die Szene legen (leeres Objekt + dieses Skript), um Schrift, Bilder und Größen einzustellen.
 // Liegt keins in der Szene, wird beim ersten Aufruf automatisch eins mit Standardwerten erzeugt.
 public class ScreenNotice : MonoBehaviour
@@ -79,6 +81,7 @@ public class ScreenNotice : MonoBehaviour
     float timer = -1f;            // Zeit seit dem Reinrutschen, -1 = keine Meldung
     float boxWidth;
     float sparkleTimer;
+    bool stay;                    // bleibt stehen, bis Hide() kommt
     readonly List<(RectTransform rt, float t, float life, float size, float spin)> stars =
         new List<(RectTransform, float, float, float, float)>();
 
@@ -86,15 +89,24 @@ public class ScreenNotice : MonoBehaviour
     // Für andere Skripte
     // =====================================================================
 
-    // Meldung zeigen (optional mit eigenem Bild links). Legt bei Bedarf selbst eine ScreenNotice an
-    public static void Show(string message, Sprite customIcon = null)
+    // Meldung zeigen (optional mit eigenem Bild links, noIcon = ganz ohne Bild). Legt bei Bedarf selbst eine ScreenNotice an
+    public static void Show(string message, Sprite customIcon = null, bool noIcon = false, bool stay = false)
     {
         if (!instance)
         {
             instance = FindFirstObjectByType<ScreenNotice>();
             if (!instance) instance = new GameObject("ScreenNotice").AddComponent<ScreenNotice>();
         }
-        instance.Display(message, customIcon);
+        instance.Display(message, customIcon, noIcon);
+        instance.stay = stay;
+    }
+
+    // Eine stehen gebliebene Meldung (stay) jetzt rausrutschen lassen
+    public static void Hide()
+    {
+        if (!instance || instance.timer < 0f) return;
+        instance.stay = false;
+        if (instance.timer > instance.slideTime + instance.showTime) instance.timer = instance.slideTime + instance.showTime; // jetzt rausrutschen
     }
 
     // =====================================================================
@@ -118,12 +130,12 @@ public class ScreenNotice : MonoBehaviour
     // =====================================================================
 
     // Text und Bild setzen, Breite anpassen, losrutschen (läuft schon eine: bleibt drin, zeigt den neuen Text länger)
-    void Display(string message, Sprite customIcon)
+    void Display(string message, Sprite customIcon, bool noIcon = false)
     {
         if (!box) Build();
         label.text = message;
 
-        Sprite ic = customIcon ? customIcon : icon;
+        Sprite ic = noIcon ? null : (customIcon ? customIcon : icon);
         iconImage.gameObject.SetActive(ic);
         iconImage.sprite = ic;
 
@@ -159,7 +171,7 @@ public class ScreenNotice : MonoBehaviour
             float e = 1f + c3 * Mathf.Pow(k - 1f, 3f) + c1 * Mathf.Pow(k - 1f, 2f); // Ease Out Back
             x = Mathf.LerpUnclamped(outX, marginLeft, e);
         }
-        else if (timer < slideTime + showTime) x = marginLeft;
+        else if (timer < slideTime + showTime || stay) x = marginLeft;
         else if (timer < slideTime * 2f + showTime)
         {
             float k = (timer - slideTime - showTime) / slideTime;

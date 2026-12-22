@@ -24,7 +24,7 @@ public class IntroPlayer : MonoBehaviour
     public bool skipWithKeys = true;
     [Tooltip("Empfohlen: die Musik als eigene Audiodatei (WAV). Dann läuft das Video stumm und der Ton kommt von hier. Leer = Ton aus dem Video.")]
     public AudioClip introAudio;
-    [Range(0f, 1f), Tooltip("Lautstärke des Intros")] public float volume = 1f;
+    [Range(0f, 1f), Tooltip("Lautstärke des Intros (wird noch mit dem Musik-Regler aus den Einstellungen verrechnet)")] public float volume = 1f;
 
     // =====================================================================
     // Interne Werte
@@ -59,7 +59,7 @@ public class IntroPlayer : MonoBehaviour
 
         audioSource = gameObject.AddComponent<AudioSource>();
         audioSource.playOnAwake = false;
-        audioSource.volume = volume;
+        audioSource.volume = volume * MusicVolume.Value;       // Musik-Regler aus den Einstellungen gilt auch hier
         bool separateAudio = introAudio != null;
         if (separateAudio) audioSource.clip = introAudio;
 

@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 // LevelMusic: Musik für EINE Szene (Level oder Hauptmenü) – mit mehreren Liedern (Playlist).
 // - Lieder laufen nacheinander (oder zufällig) und gehen weich ineinander über.
@@ -7,6 +8,8 @@ using UnityEngine;
 // - Lautstärke: pro Level im Inspector + eine Gesamt-Lautstärke für den Spieler (gespeichert, siehe MusicVolume).
 // Eigene Menüs können die Musik auch dumpf machen: LevelMusic.Muffle(true) / LevelMusic.Muffle(false).
 // Aufbau: leeres Objekt "Musik" in die Szene, dieses Skript drauf, Lieder bei "Songs" reinziehen.
+// Weiterlaufen: bei "Continue Into Scene" eine Szene eintragen (z. B. im Boss-Intro "Boss_Pike") – dann läuft die Musik
+// beim Wechsel dorthin ohne Unterbrechung weiter, und die Musik der neuen Szene startet gar nicht erst.
 public class LevelMusic : MonoBehaviour
 {
     // =====================================================================
@@ -24,6 +27,8 @@ public class LevelMusic : MonoBehaviour
     public float volume = 0.6f;
     [Tooltip("Sekunden zum Einblenden beim Level-Start")]
     public float fadeInTime = 1.5f;
+    [Tooltip("Beim Wechsel in diese Szene läuft die Musik einfach weiter (z. B. Boss-Intro → \"Boss_Pike\"). Leer = endet mit der Szene")]
+    public string continueIntoScene = "";
 
     [Header("Wut")]
     [Tooltip("So schnell läuft die Musik in der Wut (1 = normal, 1.15 = 15 % schneller)")]
@@ -54,6 +59,10 @@ public class LevelMusic : MonoBehaviour
     // =====================================================================
 
     static int muffleRequests;      // wie viele Menüs gerade "dumpf" wollen
+    static LevelMusic carried;      // Musik, die aus der vorigen Szene weiterläuft
+    static LevelMusic playing;      // die Musik, die gerade spielt (für MusicPulse)
+    bool skipped;                   // diese Szene hat schon Musik von vorher: nichts tun
+    bool justAdopted;               // gerade von der neuen Szene übernommen (deren Laden-Meldung kommt erst danach)
     static float endFadeTime = -1f; // > 0: Musik wird ausgeblendet (Levelende)
     float endFade = 1f;
 
@@ -69,6 +78,20 @@ public class LevelMusic : MonoBehaviour
     // Für andere Skripte
     // =====================================================================
 
+    // Die Spur, die gerade hörbar spielt (null = keine Musik), z. B. für MusicPulse
+    public static AudioSource CurrentTrack
+    {
+        get
+        {
+            if (!playing) return null;
+            var s = playing.tracks[playing.active];
+            return s && s.isPlaying && s.volume > 0.01f ? s : null;
+        }
+    }
+
+    // Läuft die Musik in die Szene sceneName weiter? (dann soll der Szenenwechsel den Ton nicht ausblenden)
+    public static bool ContinuesInto(string sceneName) => carried && carried.continueIntoScene == sceneName;
+
     // Musik dumpf machen (true) bzw. wieder klar (false). Mehrere Menüs gleichzeitig sind kein Problem
     public static void Muffle(bool on) => muffleRequests = Mathf.Max(0, muffleRequests + (on ? 1 : -1));
 
@@ -82,6 +105,15 @@ public class LevelMusic : MonoBehaviour
     // Zwei Spuren mit Dumpf-Filter anlegen (zum Überblenden)
     void Awake()
     {
+        // Musik aus der vorigen Szene läuft hier weiter? Dann diese gar nicht erst starten
+        if (carried && carried != this && carried.continueIntoScene == gameObject.scene.name)
+        {
+            skipped = true;
+            muffleRequests = 0;
+            carried.AdoptScene();
+            Destroy(gameObject);
+            return;
+        }
         endFadeTime = -1f;
         for (int i = 0; i < 2; i++)
         {
@@ -104,6 +136,15 @@ public class LevelMusic : MonoBehaviour
     // Ente suchen (für die Wut), erstes Lied sofort starten
     void Start()
     {
+        if (skipped) return;
+        if (!string.IsNullOrEmpty(continueIntoScene))
+        {
+            // über den Szenenwechsel retten
+            DontDestroyOnLoad(gameObject);
+            carried = this;
+            SceneManager.sceneLoaded += OnSceneLoaded;
+        }
+        playing = this;
         duck = FindFirstObjectByType<DuckController>();
         startFade = fadeInTime > 0f ? 0f : 1f;
         PlayNext(true);
@@ -112,6 +153,7 @@ public class LevelMusic : MonoBehaviour
     // Jedes Bild (echte Zeit): Lieder wechseln und überblenden, Tempo für die Wut, dumpf im Menü, Lautstärke
     void Update()
     {
+        if (skipped) return;
         float dt = Time.unscaledDeltaTime; // läuft auch bei Pause / Hit-Stop
 
         // Einblenden beim Start
@@ -156,7 +198,36 @@ public class LevelMusic : MonoBehaviour
     }
 
     // Beim Verlassen der Szene: Dumpf-Wünsche zurücksetzen
-    void OnDestroy() => muffleRequests = 0;
+    void OnDestroy()
+    {
+        if (skipped) return;
+        muffleRequests = 0;
+        if (carried == this) carried = null;
+        if (playing == this) playing = null;
+        SceneManager.sceneLoaded -= OnSceneLoaded;
+    }
+
+    // Neue Szene geladen: ist es die, in die die Musik weiterlaufen soll? Sonst aufhören
+    void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+    {
+        if (mode == LoadSceneMode.Additive) return;
+        if (justAdopted) { justAdopted = false; return; }
+        if (scene.name != continueIntoScene) Destroy(gameObject);
+    }
+
+    // Wir laufen in der neuen Szene weiter: dort die Ente suchen, beim nächsten Szenenwechsel dann aufhören
+    void AdoptScene()
+    {
+        continueIntoScene = "";
+        justAdopted = true;
+        endFadeTime = -1f;
+        endFade = 1f;
+        duck = null;
+        Invoke(nameof(FindDuck), 0f);
+    }
+
+    // Ente der neuen Szene suchen (für die Wut)
+    void FindDuck() => duck = FindFirstObjectByType<DuckController>();
 
     // Rechtsklick auf die Komponente im Play Mode: zum nächsten Lied springen
     [ContextMenu("Nächstes Lied (Test)")]

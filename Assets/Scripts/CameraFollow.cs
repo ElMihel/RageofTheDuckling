@@ -110,6 +110,7 @@ public class CameraFollow : MonoBehaviour
     float velX, velY, look, lookVel; // Folgen und Vorausschau in Laufrichtung
     float focusY;                    // Höhe, auf die die Kamera gerade schaut
     float lookY, lookYVel;           // Hoch/Runter schauen
+    float ySmoothNow = -1f;          // aktuelle Glätte senkrecht (wechselt weich statt ruckartig)
     float vLook, vLookVel;           // Vorausschau beim Steigen/Fallen
     bool airLookActive; int airLookDir; float airLookY; // Schauen in der Luft (nach Sprungblatt)
     // Wackeln ist statisch: funktioniert auch, wenn es (aus Versehen) mehrere CameraFollow gibt
@@ -186,10 +187,13 @@ public class CameraFollow : MonoBehaviour
             float half = HalfHeight();
             targetY = Mathf.Clamp(targetY, target.position.y - half + 1f, target.position.y + half - 1f);
         }
-        bool pogo = duck && duck.PogoBouncing && !duck.IsDownDashing; // beim Sturz selbst schnell folgen (sonst rutscht die Ente aus dem Bild)
+        // Abprall-Kette (auch die Sturzflüge dazwischen): immer gleich ruhig folgen, sonst wippt die Kamera bei jedem Sturz mit
+        bool pogo = duck && duck.PogoBouncing;
         float ySmooth = pogo ? pogoSmoothTime : targetY < basePos.y ? fallSmoothTime : smoothTimeY;
         if (airLook) ySmooth = lookVerticalSmooth;
-        float y = Mathf.SmoothDamp(basePos.y, targetY, ref velY, ySmooth);
+        // Glätte weich wechseln (ein Sprung von 0.4 auf 0.2 lässt die Kamera sonst ruckeln)
+        ySmoothNow = ySmoothNow < 0f ? ySmooth : Mathf.MoveTowards(ySmoothNow, ySmooth, Time.deltaTime * 1.5f);
+        float y = Mathf.SmoothDamp(basePos.y, targetY, ref velY, ySmoothNow);
 
         if (useBounds)
         {
@@ -220,14 +224,14 @@ public class CameraFollow : MonoBehaviour
             if (duckY > focusY + jumpHeadroom) focusY = duckY - jumpHeadroom;
             if (duckY < focusY - Mathf.Max(fallMargin, groundDeadZone)) focusY = duckY + fallMargin;
 
-            // Abprall-Kette: Kamera bleibt beim Gegner, Ente darf nach oben aus der Mitte wandern
+            // Abprall-Kette: Kamera bleibt ruhig auf Höhe des Gegners, die Ente hüpft im Bild hoch und runter.
+            // Nur wenn sie weit höher steigt, geht die Kamera ein Stück mit – und sie bleibt immer im Bild
             if (duck.PogoBouncing)
             {
-                float rise = duckY - duck.PogoAnchorY - pogoMaxRise; // so weit über der erlaubten Höhe
-                focusY = Mathf.Min(focusY, duck.PogoAnchorY + pogoMaxRise + Mathf.Max(0f, rise) * pogoFollow);
-                // … aber nie aus dem Bild
+                float rise = Mathf.Max(0f, duckY - duck.PogoAnchorY - pogoMaxRise); // so weit über der erlaubten Höhe
+                focusY = duck.PogoAnchorY + rise * pogoFollow;
                 float half = HalfHeight();
-                focusY = Mathf.Max(focusY, duckY - offset.y - (half - 0.8f));
+                focusY = Mathf.Clamp(focusY, duckY - offset.y - (half - 0.8f), duckY - offset.y + (half - 1.2f));
             }
         }
     }
@@ -237,8 +241,8 @@ public class CameraFollow : MonoBehaviour
     {
         if (!targetBody || !duck || duck.IsGrounded) return 0f;
         // Sturzflug: nur ein kleines Stück mit nach unten, beim Abprallen gar nicht vorausschauen
+        if (duck.PogoBouncing) return 0f;   // Kette: gar nicht vorausschauen (auch nicht beim Sturz dazwischen)
         if (duck.IsDownDashing) return -downDashLookDown;
-        if (duck.PogoBouncing) return 0f;
         float vy = targetBody.linearVelocity.y;
         if (vy > riseLookAheadMinSpeed)
             return Mathf.Min((vy - riseLookAheadMinSpeed * 0.5f) * riseLookAhead, maxRiseLookAhead);

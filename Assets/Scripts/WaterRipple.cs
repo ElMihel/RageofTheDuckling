@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 // WaterRipple: Wellen auf der Wasseroberfläche. Springt die Ente (oder eine Kröte) rein oder raus,
@@ -69,7 +70,7 @@ public class WaterRipple : MonoBehaviour
         int i = Mathf.Clamp(Mathf.FloorToInt(f), 0, count - 1);
         int j = Mathf.Min(i + 1, count - 1);
         float h = Mathf.Lerp(height[i], height[j], f - i);
-        return h + Idle(x);
+        return h + Idle(x); // Wellenberge von außen (SetSurge) zählen hier nicht: Ente und Seerosen reiten nicht darauf
     }
 
     // Wasser an Stelle x anstoßen (positiv = nach unten drücken, wie beim Reinspringen)
@@ -93,6 +94,17 @@ public class WaterRipple : MonoBehaviour
         Splash(x, Mathf.Clamp(-verticalSpeed, -20f, 20f) * splashStrength);
     }
 
+    // Laufender Wellenberg von außen (z. B. Mr. Pikes Wellen-Platscher): jedes Bild neu setzen.
+    // Nur zum Ansehen – HeightAt (Ente, Seerosen) bekommt davon nichts mit.
+    // key = wer die Welle macht, x = Spitze, h = Höhe, width = Breite, dir = Laufrichtung (vorne steil, hinten flach)
+    public void SetSurge(object key, float x, float h, float width, float dir)
+    {
+        surges[key] = new Surge { x = x, h = h, w = Mathf.Max(width, 0.05f), dir = dir >= 0f ? 1f : -1f };
+    }
+
+    // Wellenberg wieder entfernen
+    public void ClearSurge(object key) => surges.Remove(key);
+
     // Kleine Bugwelle beim Schwimmen
     public void Wake(float x, float horizontalSpeed)
     {
@@ -107,6 +119,8 @@ public class WaterRipple : MonoBehaviour
     // NonSerialized: sonst überlebt nur ein Teil davon ein Neu-Kompilieren im Play-Modus
     [System.NonSerialized] WaterZone zone;
     [System.NonSerialized] float[] height, velocity, delta;
+    struct Surge { public float x, h, w, dir; }
+    readonly Dictionary<object, Surge> surges = new Dictionary<object, Surge>();
     float left, step, bottom, baseTop;   // linker Rand, Punkt-Abstand, Unterkante, Ruhe-Oberkante
     Color lastLineColor;                 // um Farbänderungen im Inspector zu bemerken
     Color[] lineColors;
@@ -273,6 +287,19 @@ public class WaterRipple : MonoBehaviour
         lastLineColor = lineColor;
     }
 
+    // Höhe aller laufenden Wellenberge an Stelle x: vorne steile Kante, hinten langer, flacher Rücken
+    float SurgeAt(float x)
+    {
+        if (surges.Count == 0) return 0f;
+        float s = 0f;
+        foreach (var g in surges.Values)
+        {
+            float d = (x - g.x) * g.dir / g.w;        // > 0 = vor der Spitze
+            s += g.h * (d > 0f ? Mathf.Exp(-d * d * 10f) : Mathf.Exp(-d * d * 0.8f));
+        }
+        return s;
+    }
+
     // Eckpunkte auf die aktuelle Wellenhöhe setzen; das Bild bleibt fest in der Welt (kein Verziehen)
     void UpdateMeshes()
     {
@@ -288,7 +315,7 @@ public class WaterRipple : MonoBehaviour
         for (int i = 0; i < count; i++)
         {
             float x = left + i * step;
-            float h = height[i] + Idle(x);
+            float h = height[i] + Idle(x) + SurgeAt(x);
             float y = top + h;
 
             waterVerts[i * 2] = new Vector3(x, y, 0f);

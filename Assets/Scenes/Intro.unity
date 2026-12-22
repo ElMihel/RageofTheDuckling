@@ -229,7 +229,7 @@ MonoBehaviour:
   gameSceneName: Level1
   skipWithKeys: 1
   introAudio: {fileID: 8300000, guid: 4a9ef9ab0f422b642b7f020aff47c3b2, type: 3}
-  volume: 1
+  volume: 0.478
 --- !u!114 &78011281
 MonoBehaviour:
   m_ObjectHideFlags: 0

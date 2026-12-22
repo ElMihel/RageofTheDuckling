@@ -16,6 +16,8 @@ public class MainMenu : MonoBehaviour
     public GameObject mainPanel;
     [Tooltip("Das Einstellungs-Panel (mit SettingsMenu-Skript), dasselbe wie im Pause-Menü")]
     public SettingsMenu settings;
+    [Tooltip("Die Speicherstände (SaveMenu-Skript): Neues Spiel und Spiel laden laufen darüber")]
+    public SaveMenu saveMenu;
 
     [Header("Deine Buttons")]
     public Button newGameButton;
@@ -24,11 +26,7 @@ public class MainMenu : MonoBehaviour
     public Button quitButton;
 
     [Header("Ablauf")]
-    [Tooltip("Mit dieser Szene startet ein neues Spiel (z. B. Intro oder Level 1). Muss in den Build Profiles stehen!")]
-    public string firstScene = "Level1";
-    [Tooltip("Neues Spiel löscht den alten Spielstand (das zuletzt gespielte Level)")]
-    public bool newGameDeletesSave = true;
-    [Tooltip("Spiel laden ausgrauen, wenn es noch keinen Spielstand gibt")]
+    [Tooltip("Spiel laden ausgrauen, wenn es noch keinen Speicherstand gibt")]
     public bool disableLoadWithoutSave = true;
     [Tooltip("Das wird beim Start ausgewählt (für Controller). Leer = Spiel laden (wenn möglich), sonst Neues Spiel")]
     public Selectable firstSelected;
@@ -60,7 +58,8 @@ public class MainMenu : MonoBehaviour
     void Start()
     {
         if (fadeInOnStart && !SceneFader.Busy) SceneFader.FadeInFromBlack();
-        bool hasSave = GameSettings.HasSave;
+        bool hasSave = false;                                 // irgendein Speicherstand belegt?
+        for (int i = 0; i < SaveSystem.SlotCount; i++) hasSave |= SaveSystem.SlotUsed(i);
         if (loadGameButton && disableLoadWithoutSave) loadGameButton.interactable = hasSave;
 
         Selectable first = firstSelected;
@@ -75,6 +74,7 @@ public class MainMenu : MonoBehaviour
         var gp = Gamepad.current;
         if (!es || es.currentSelectedGameObject != null || gp == null || gp.leftStick.ReadValue().sqrMagnitude <= 0.2f) return;
         if (mainPanel && mainPanel.activeSelf) SettingsMenu.Select(newGameButton ? newGameButton : quitButton);
+        // (Speicherstand-Menü wählt selbst aus)
     }
 
     // =====================================================================
@@ -88,18 +88,18 @@ public class MainMenu : MonoBehaviour
         b.onClick.AddListener(() => { SoundFX.Play(clickSound); a(); });
     }
 
-    // Neues Spiel: alten Spielstand löschen (falls eingestellt), erste Szene laden
+    // Neues Spiel: freien Speicherstand nehmen (sind alle voll, fragt das Speicherstand-Menü, welcher überschrieben wird)
     public void NewGame()
     {
-        if (newGameDeletesSave) GameSettings.DeleteSave();
-        SceneFader.LoadScene(firstScene);
+        if (saveMenu) saveMenu.NewGame(mainPanel, newGameButton);
+        else Debug.LogWarning("MainMenu: bei \"Save Menu\" das SaveMenu eintragen.");
     }
 
-    // Spiel laden: das zuletzt gespielte Level laden
+    // Spiel laden: Speicherstände zeigen, dann Checkpoint wählen
     public void LoadGame()
     {
-        if (!GameSettings.HasSave) return;
-        SceneFader.LoadScene(GameSettings.SavedScene);
+        if (saveMenu) saveMenu.OpenLoad(mainPanel, loadGameButton);
+        else Debug.LogWarning("MainMenu: bei \"Save Menu\" das SaveMenu eintragen.");
     }
 
     // Spiel beenden (im Editor: Play Mode beenden)

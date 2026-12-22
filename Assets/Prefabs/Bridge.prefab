@@ -12,7 +12,7 @@ GameObject:
   - component: {fileID: 5611823692139228335}
   - component: {fileID: 1242538629160183284}
   m_Layer: 6
-  m_Name: Steg (1)
+  m_Name: Bridge
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0

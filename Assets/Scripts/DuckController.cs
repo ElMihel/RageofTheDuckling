@@ -2068,18 +2068,24 @@ public class DuckController : MonoBehaviour
         HitStop(0.08f);
         CameraFollow.Shake(0.25f, 0.2f);
 
-        if (hearts <= 0) Respawn();
+        if (hearts <= 0)
+        {
+            // gibt es in dieser Szene einen Game-Over-Bildschirm (z. B. Bosskampf)? Dann den statt Respawn
+            if (GameOverScreen.Exists) GameOverScreen.Show();
+            else Respawn();
+        }
     }
 
     // Neuer Startpunkt (z. B. für Checkpoints)
     public void SetSpawnPoint(Vector3 position) => spawnPosition = position;
 
     // Vom Hecht geschnappt o. Ä.: Herzen abziehen und am letzten Checkpoint weitermachen.
-    // Sind dabei alle Herzen weg, ist es wie ein normaler Tod (volle Herzen, Checkpoint).
+    // Sind dabei alle Herzen weg, ist es wie ein normaler Tod (volle Herzen, Checkpoint – oder Game Over, falls es einen gibt).
     public void RespawnAtCheckpoint(int heartsLost)
     {
         bool died = false;
         if (!immortal) { hearts -= heartsLost; died = hearts <= 0; }
+        if (died && GameOverScreen.Exists) { GameOverScreen.Show(); return; } // Game-Over-Bildschirm statt Respawn
         int left = hearts;
         currentWater = null; // nicht mehr im Wasser
         swimming = false;
@@ -2092,7 +2098,7 @@ public class DuckController : MonoBehaviour
         CancelAttack();
     }
 
-    // Alle Herzen weg: am Startpunkt neu beginnen
+    // Alle Herzen weg: am Startpunkt neu beginnen (nur ohne Game-Over-Bildschirm in der Szene)
     void Respawn()
     {
         respawnBlinkTimer = respawnBlinkTime;
@@ -2109,6 +2115,9 @@ public class DuckController : MonoBehaviour
     // =====================================================================
     // Zorn
     // =====================================================================
+
+    // Wut von außen geben (z. B. vom Boss, wenn man ihn trifft)
+    public void GiveRage(float amount) => AddRage(amount, 1);
 
     // Zorn füllen; comboLevel = wievielter Treffer in Folge (gibt Bonus)
     void AddRage(float amount, int comboLevel)

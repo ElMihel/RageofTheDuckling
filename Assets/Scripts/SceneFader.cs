@@ -85,7 +85,8 @@ public class SceneFader : MonoBehaviour
     {
         busy = true;
         black.raycastTarget = true; // während der Blende keine Klicks
-        // Bild UND Ton gleichzeitig ausblenden
+        // Bild UND Ton gleichzeitig ausblenden – außer die Musik läuft in die neue Szene weiter (z. B. Boss-Intro → Boss)
+        bool keepSound = LevelMusic.ContinuesInto(sceneName);
         float startVol = AudioListener.volume;
         float t0 = 0f, a0 = black.color.a;
         while (t0 < fadeOutTime)
@@ -93,11 +94,11 @@ public class SceneFader : MonoBehaviour
             t0 += Time.unscaledDeltaTime;
             float k = Mathf.Clamp01(t0 / fadeOutTime);
             black.color = new Color(0f, 0f, 0f, Mathf.Lerp(a0, 1f, k));
-            AudioListener.volume = Mathf.Lerp(startVol, 0f, k);
+            if (!keepSound) AudioListener.volume = Mathf.Lerp(startVol, 0f, k);
             yield return null;
         }
         black.color = Color.black;
-        AudioListener.volume = 0f;
+        if (!keepSound) AudioListener.volume = 0f;
         Time.timeScale = 1f;
         var op = SceneManager.LoadSceneAsync(sceneName);
         while (!op.isDone) yield return null;
